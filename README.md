@@ -23,3 +23,5 @@ corepack pnpm e2e
 E2E 需要已构建页面和空闲端口 3198。测试范围与限制见 [清单](docs/MVP.md)。[架构](docs/architecture.md) · [协议](docs/protocol.md) · [美术](docs/art.md) · [声音](docs/audio.md) · [微信](docs/wechat.md) · [计划](docs/plan.md)
 
 MIT，见 LICENSE。
+
+四人依次为光谱、声纳、工程师、灵媒。P3 空格清刺，P4 空格遮蔽巡目，手机点击技能按钮。红色视线内要尽快移开。详见 [四职业与巡目](docs/GDD.md#四职业与巡目)。
