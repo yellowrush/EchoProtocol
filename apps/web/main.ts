@@ -1,3 +1,4 @@
+import { paintTile, medkit } from "../../packages/assets/hospital.ts";
 import "./style.css";
 import { colors, hero, sprite } from "../../packages/assets/pixels.ts";
 import {
@@ -15,8 +16,11 @@ import {
 } from "../../packages/game-core/game.ts";
 import type { Packet } from "../../packages/protocol/index.ts";
 const el = (id: string) => document.getElementById(id)!;
-const canvas = el("map") as HTMLCanvasElement,
-  c = canvas.getContext("2d")!;
+const screen = el("map") as HTMLCanvasElement;
+const canvas = document.createElement("canvas");
+canvas.width = screen.width;
+canvas.height = screen.height;
+const c = canvas.getContext("2d")!;
 hero((el("hero") as HTMLCanvasElement).getContext("2d")!);
 const input = document.querySelector("input")!;
 input.value = Math.random().toString(36).slice(2, 6).toUpperCase();
@@ -47,6 +51,40 @@ function icon(p: number, s: string, color: string) {
   c.fillText(s, x + 12, y + 18);
 }
 
+const screenCtx = screen.getContext("2d")!;
+screenCtx.imageSmoothingEnabled = false;
+let overview = false,
+  left = 0,
+  topRow = 0,
+  cols = 13,
+  rows = 10,
+  focus = 0;
+function present() {
+  cols = overview ? W : 13;
+  rows = overview ? 17 : 10;
+  left = Math.max(0, Math.min(W - cols, (focus % W) - 6));
+  topRow = Math.max(0, Math.min(17 - rows, Math.floor(focus / W) - 5));
+  screenCtx.drawImage(
+    canvas,
+    left * 24,
+    topRow * 24,
+    cols * 24,
+    rows * 24,
+    0,
+    0,
+    screen.width,
+    screen.height,
+  );
+}
+el("zoom").onclick = () => {
+  overview = !overview;
+  el("zoom").textContent = overview ? "近景" : "全层图";
+  present();
+};
+const fittings = new Map<
+  number,
+  { zone: string; kind: string; door: boolean }
+>();
 const skill = el("ability") as HTMLButtonElement;
 const tips = [
   "夜视 · 直视 6 格，标出双板和电池",
@@ -104,6 +142,7 @@ function sonar(g: View) {
       }
     }
     c.globalAlpha = 1;
+    present();
     if (more) animation = requestAnimationFrame(draw);
   }
   draw();
@@ -157,19 +196,20 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     ":" +
     String(seconds % 60).padStart(2, "0");
   el("task").textContent = g.loaded
-    ? "核心已回收 · 全员叠站在绿色 ⇧，任一人按 E 撤离"
-    : (!g.open ? "两人同时分站两块青色 ◎，光谱点图指路。" : "双板已激活。") +
+    ? "核心已回收 · 全员叠站在急诊区 ⇧，任一人按 E 撤离"
+    : (!g.open ? "住院部和隔离病房各站一块 ◎。" : "双板已激活。") +
       (owner < 0
-        ? "光谱站到黄色 ϟ 按 E 拾取电池。"
+        ? "光谱去配电室 ϟ 按 E。"
         : owner === 0
           ? "P" + (owner + 1) + " 靠近声纳按 E 交接电池。"
-          : "P" + (owner + 1) + " 在紫色 ◆ 按 E 回收核心，需激活双板。");
+          : "P" + (owner + 1) + " 在手术室 ◆ 按 E，需双板。");
 
   const me = g.players[id],
     e = g.eye;
 
   if (!previous || previous.level !== g.level) {
     memory.clear();
+    fittings.clear();
     landmarks.clear();
     ripples.clear();
     noticeUntil = 0;
@@ -189,6 +229,15 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       ? label[0] + " " + Math.ceil(delay / 2) + "s"
       : label;
   }
+  focus = me.pos;
+  el("ward").textContent =
+    "✚  第七医院  /  " +
+    g.zones[me.pos] +
+    (g.kits.includes(me.pos)
+      ? me.hp === 4
+        ? " · 生命已满"
+        : " · E 急救 +2"
+      : "");
   const danger = g.beam.includes(me.pos);
   const changed = previous?.step !== g.step;
   const d = e ? distance(e.pos, me.pos) : Infinity;
@@ -199,7 +248,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
         ? "⚠ 红叉是残影，巡目已听见！离开发声处"
         : "回声探路 · 蓝色通道内无巡目回波"
       : text) + (g.blind ? " · 巡目闭眼 " + Math.ceil(g.blind / 2) + "s" : "");
-  canvas.classList.toggle("danger", danger);
+  screen.classList.toggle("danger", danger);
   skill.hidden = id < 2;
   skill.disabled = !!me.cool;
   skill.textContent =
@@ -236,29 +285,34 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   g.map.forEach((v, p) => {
     const [x, y] = xy(p);
 
-    if (v === -1) {
-      c.fillStyle =
-        memory.get(p) === 1 ? "#10202d" : memory.has(p) ? "#203141" : "#040911";
+    if (v === -1 && !memory.has(p)) {
+      c.fillStyle = "#040911";
       c.fillRect(x, y, 24, 24);
-      if (!memory.has(p)) {
-        c.fillStyle = "#101a27";
-        c.fillRect(x + 11, y + 11, 2, 2);
-      }
+      c.fillStyle = "#101a27";
+      c.fillRect(x + 11, y + 11, 2, 2);
       return;
     }
-    if (!temporary.has(p)) memory.set(p, v);
-    c.fillStyle = scan.has(p) ? "#12546d" : v ? "#182838" : "#18283c";
-    c.fillRect(x, y, 24, 24);
-    if (!v) {
-      c.fillStyle = "#2b4257";
-      c.fillRect(x + 1, y + 1, 22, 17);
-      c.fillStyle = "#3a5366";
-      c.fillRect(x + 1, y + 1, 22, 2);
-    } else {
-      c.fillStyle = "#203247";
-      c.fillRect(x + 5 + (p % 11), y + 8, 2, 2);
+    if (v !== -1 && !temporary.has(p)) {
+      memory.set(p, v);
+      fittings.set(p, {
+        zone: g.zones[p],
+        kind: g.props.find((o) => o.pos === p)?.kind || "",
+        door: g.doors.includes(p),
+      });
     }
+    const f = fittings.get(p);
+    paintTile(
+      c,
+      p,
+      (v === -1 ? memory.get(p) : v) === 0,
+      f?.zone || "",
+      f?.kind || "",
+      !!f?.door,
+      v === -1,
+      scan.has(p),
+    );
   });
+  for (const p of g.kits) medkit(c, ...(xy(p) as [number, number]));
 
   if (a) {
     c.fillStyle = "#00ffa50d";
@@ -375,6 +429,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     }
   }
   if (id === 1) sonar(g);
+  else present();
   const m = g.marks.at(-1);
   if (performance.now() > noticeUntil)
     el("signal").textContent = m
@@ -405,17 +460,18 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     }),
   );
 }
-canvas.onpointerdown = (e) => {
-  const r = canvas.getBoundingClientRect();
+screen.onpointerdown = (e) => {
+  const r = screen.getBoundingClientRect();
 
   const p =
-    Math.floor(((e.clientX - r.left) * W) / r.width) +
-    W * Math.floor(((e.clientY - r.top) * 17) / r.height);
+    left +
+    Math.floor(((e.clientX - r.left) * cols) / r.width) +
+    W * (topRow + Math.floor(((e.clientY - r.top) * rows) / r.height));
   if (quiet) return notice("信号冷却中");
   if (!targets.includes(p)) return notice("只能标记 3 格内亲眼看见的通路");
   send(e.button === 2 ? "warn" : "mark", p);
 };
-canvas.oncontextmenu = (e) => e.preventDefault();
+screen.oncontextmenu = (e) => e.preventDefault();
 let timer = 0,
   held = "";
 function stop() {

@@ -20,7 +20,7 @@
           <small>EXPEDITION &nbsp; // &nbsp; 01</small>
           <h1>回声协议</h1>
           <p>
-            同一座地牢，四种感知。<br />同步踏板，传递电池，带着核心一起撤离。
+            第七医院，封锁第 93 天。<br />同步踏板，传递电池，带着核心一起撤离。
           </p>
           <label>房间代号 &nbsp; / &nbsp; 与队友输入相同的四位字母或数字</label>
           <div class="row">
@@ -40,6 +40,9 @@
       <section id="play" hidden>
         <div class="row">
           <strong id="role"></strong><span id="clock"></span>
+        </div>
+        <div class="row ward">
+          <strong id="ward"></strong><button id="zoom">全层图</button>
         </div>
         <p id="task"></p>
         <canvas width="552" height="408" id="map"></canvas>
@@ -61,8 +64,9 @@
         </div>
         <button id="ability" data-key="skill" hidden></button>
         <p class="help">
-          WASD / 方向键移动 · 点地图标记，右键警告。仅限直视 3 格内，共用 3
-          秒冷却。<br />Q 探测走廊 7 步（声纳 10 步），持续 3 秒，冷却 12
+          急诊区和药房有急救包，站上按 E 回复 2 点生命。<br />WASD / 方向键移动
+          · 点地图标记，右键警告。仅限直视 3 格内，共用 3 秒冷却。<br />Q
+          探测走廊 7 步（声纳 10 步），持续 3 秒，冷却 12
           秒。回声会引来巡目，发声后转移！<br />红线内持续锁定会扣血，躲进墙后。
         </p>
       </section>

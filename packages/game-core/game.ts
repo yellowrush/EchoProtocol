@@ -1,3 +1,4 @@
+import { hospital } from "./hospital.ts";
 import { distance, visible, flood } from "./perception.ts";
 export { distance } from "./perception.ts";
 import { dirs, signals } from "../protocol/index.ts";
@@ -9,66 +10,19 @@ export function create(n: number, seed: number, level = 1) {
     Math.floor(
       ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296) * m,
     );
-  const map = Array<number>(W * H).fill(0),
-    stack = [W + 1],
-    rooms = [W + 1];
-  map[W + 1] = 1;
-  while (stack.length) {
-    const p = stack.at(-1)!;
-    const options = Object.values(dirs).filter((d) => {
-      const q = p + d * 2;
-      return (
-        q > W &&
-        q < W * (H - 1) &&
-        q % W > 0 &&
-        q % W < W - 1 &&
-        Math.abs((q % W) - (p % W)) <= 2 &&
-        !map[q] &&
-        Math.floor((p + d) / W) === Math.floor(p / W) + Math.trunc(d / W)
-      );
-    });
-    if (!options.length) {
-      stack.pop();
-      continue;
-    }
-    const d = options[rand(options.length)];
-    map[p + d] = map[p + 2 * d] = 1;
-    stack.push(p + 2 * d);
-    rooms.push(p + 2 * d);
-  }
-  // Extra corridors may be hazardous. The spanning tree always stays safe.
-  const traps: number[] = [];
-  for (let i = W; i < W * (H - 1); i++)
-    if (
-      i % W &&
-      i % W < W - 1 &&
-      !map[i] &&
-      ((map[i - 1] && map[i + 1]) || (map[i - W] && map[i + W])) &&
-      rand(10) < 4
-    ) {
-      map[i] = 1;
-      if (rand(3)) traps.push(i);
-    }
-  rooms.shift();
-  const far = rooms.filter((p) => p > 7 * W);
-  const spawn = rooms.splice(rooms.indexOf(far[rand(far.length)]), 1)[0];
-  const pick = () => rooms.splice(rand(rooms.length), 1)[0];
+  const { spawn, ...ward } = hospital(rand);
   return {
+    ...ward,
     level,
     eye: {
       pos: spawn,
-      dir: Object.values(dirs).find((d) => map[spawn + d])!,
+      dir: Object.values(dirs).find((d) => ward.map[spawn + d])!,
       blind: 0,
     },
     step: 0,
     lure: [] as number[],
     waves: [] as { pos: number; id: number; step: number }[],
-    map,
-    traps,
-    pads: [pick(), pick()],
-    core: pick(),
-    cell: pick(),
-    exit: pick(),
+
     open: false,
     loaded: false,
     owner: -1,
@@ -151,6 +105,15 @@ export function tick(g: Game) {
 export function view(g: Game, id: number) {
   const me = g.players[id];
   const sees = (p: number) => visible(g.map, me.pos, p, id === 0 ? 6 : 3);
+  // Visible flooring exposes its bordering masonry, never objects beyond it.
+  const surfaces = new Set<number>();
+  const fixtures = new Set(g.props.map((o) => o.pos));
+  g.map.forEach((v, p) => {
+    if (!v || !sees(p)) return;
+    for (const d of [-W - 1, -W, 1 - W, -1, 1, W - 1, W, W + 1]) {
+      if (!g.map[p + d] && !fixtures.has(p + d)) surfaces.add(p + d);
+    }
+  });
   const scan = new Set(me.scan);
   const sensed = (p: number) => sees(p) || scan.has(p);
   const hear = id === 1 ? flood(g.map, me.pos, 7) : null;
@@ -160,10 +123,14 @@ export function view(g: Game, id: number) {
   return {
     ...state,
     role: roles[id],
+    zones: g.zones.map((z, p) => (sees(p) ? z : "")),
+    props: g.props.filter((o) => sees(o.pos)),
+    kits: g.kits.filter(sees),
+    doors: g.doors.filter(sees),
     targets: g.map.flatMap((v, p) =>
       v && distance(me.pos, p) <= 3 && sees(p) ? [p] : [],
     ),
-    map: g.map.map((v, p) => (sensed(p) ? v : -1)),
+    map: g.map.map((v, p) => (sensed(p) || surfaces.has(p) ? v : -1)),
     players: g.players.map(({ scan, returnPos, ...a }, i) => ({
       ...a,
       pos: i === id || sees(a.pos) ? a.pos : -1,
@@ -259,6 +226,11 @@ export function act(
   }
   if (g.pads.every((p) => g.players.some((b) => b.pos === p))) g.open = true;
   if (key !== "use") return;
+  if (g.kits.includes(a.pos) && a.hp < 4) {
+    a.hp = Math.min(4, a.hp + 2);
+    g.kits = g.kits.filter((p) => p !== a.pos);
+    return;
+  }
   if (!g.loaded) {
     if (g.owner === -1 && a.pos === g.cell && id === 0) {
       g.owner = id;

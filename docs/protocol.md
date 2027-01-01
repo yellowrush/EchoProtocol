@@ -8,3 +8,5 @@ start 仅房主且至少两人。up/down/left/right 间隔 115ms，use 间隔 18
 
 skill 使用独立职业能力，与 use 共用 180ms 输入间隔。每 500ms 服务端 tick。快照附 role、step、beam、eye（不可见为 null）、waves（仅声纳，id=-1 为巡目），玩家附 gaze 与 cool。blind 与 cool 单位为半秒。眼睛位置与射线分别裁剪。
 map 未知格为 -1，视野外队友 pos 与出口为 -1。targets 是可点格，scan 为当前回声路径，temporary 是其中不可直视的格，不写入记忆。returnPos 为发声瞬间的巡目位置或 -1。服务端不发送追踪路径。
+
+zones 为按格裁剪的科室名，未知位置为空字符串。props、kits、doors 仅发直视内容，毗邻可见地面的墙砖只补绘墙体。急救包沿用 use，由服务器结算。

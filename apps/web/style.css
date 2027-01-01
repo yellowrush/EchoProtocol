@@ -194,3 +194,19 @@ input {
   opacity: 0.55;
   cursor: wait;
 }
+
+.ward {
+  margin: 6px 0;
+  color: #ffce83;
+  letter-spacing: 1px;
+}
+#zoom {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+#map {
+  image-rendering: pixelated;
+}
+#ward {
+  font-size: 14px;
+}
