@@ -14,6 +14,10 @@ test("two isolated clients", async ({ browser }) => {
   await a.click("#start");
   await expect(a.locator("#role")).toContainText("光谱");
   await expect(b.locator("#role")).toContainText("声纳");
+  await expect(a.locator("#ward")).toContainText("急诊区");
+  await b.locator("#zoom").tap();
+  await expect(b.locator("#zoom")).toHaveText("近景");
+  await b.locator("#zoom").tap();
   await b.locator("[data-key=warn]").tap();
   await expect(a.locator("#signal")).toContainText("警告");
   await expect(b.locator("[data-key=mark]")).toBeDisabled();
@@ -29,6 +33,13 @@ test("two isolated clients", async ({ browser }) => {
   await a.waitForTimeout(200);
   await a.keyboard.press("s");
   await expect(b.locator("#team")).not.toContainText("P1 (1,1)");
+  await a.waitForTimeout(200);
+  await a.keyboard.press("d");
+  await a.waitForTimeout(200);
+  await a.keyboard.press("s");
+  await expect(a.locator("#team")).toContainText("P1 (3,3)");
+  if (process.env.PREVIEW)
+    await a.locator("#map").screenshot({ path: "../work/ward.png" });
   await b.close();
   await expect(a.locator("#status")).toContainText("连接中断");
 });
