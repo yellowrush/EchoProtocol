@@ -5,26 +5,49 @@ export function sprite(
   y: number,
   color: string,
   size = 2,
+  facing = 1,
+  stride = 0,
 ) {
   const ink = ["", "#081420", color, "#f6ffff", "#38506a"];
-  [
+  c.save();
+  c.translate(x, y);
+  if (facing === -1) {
+    c.translate(8 * size, 0);
+    c.scale(-1, 1);
+  }
+  const front = facing > 1,
+    back = facing < -1;
+  const frame = [
     "00111100",
     "01233210",
     "12222221",
-    "12344441",
-    "12211111",
-    "01422410",
-    "12422421",
+    front ? "13444431" : back ? "12222221" : "12344441",
+    front ? "12111121" : back ? "12444421" : "12211111",
+    back ? "01211210" : "01422410",
+    back
+      ? "12144121"
+      : stride > 0
+        ? "01422421"
+        : stride < 0
+          ? "12422410"
+          : "12422421",
     "01111110",
-    "01200120",
-  ].forEach((line, j) =>
+    stride > 0 ? "12000120" : stride < 0 ? "01200021" : "01200120",
+  ];
+  frame.forEach((line, j) =>
     [...line].forEach((v, i) => {
       if (+v) {
         c.fillStyle = ink[+v];
-        c.fillRect(x + i * size, y + j * size, size, size);
+        c.fillRect(
+          i * size,
+          j * size + (j === 8 && stride && i < 4 === stride > 0 ? -size : 0),
+          size,
+          size,
+        );
       }
     }),
   );
+  c.restore();
 }
 export function hero(c: CanvasRenderingContext2D) {
   let seed = 19;

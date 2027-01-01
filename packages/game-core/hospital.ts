@@ -78,12 +78,30 @@ export function hospital(rand: (n: number) => number) {
   }
   for (let i = 0; i < 40 && traps.length < 7; i++) {
     const p = rand(map.length);
-    if (!map[p] || p < W * 4 || doors.includes(p) || traps.includes(p))
+    if (
+      !map[p] ||
+      zones[p] === "手术室" ||
+      p < W * 4 ||
+      doors.includes(p) ||
+      traps.includes(p)
+    )
       continue;
     traps.push(p);
     if (!connected()) traps.pop();
   }
-  const reserved = new Set([W + 1, ...doors, ...traps]);
+  const reserved = new Set([
+    W + 1,
+    ...doors,
+    ...traps,
+    ...doors.flatMap((p) => Object.values(dirs).map((d) => p + d)),
+  ]);
+  const cabinets = props.filter(
+    (o) =>
+      o.kind === "cabinet" &&
+      Object.values(dirs).some(
+        (d) => map[o.pos + d] && !reserved.has(o.pos + d),
+      ),
+  );
   function pick(zone: string) {
     const choices = zones.flatMap((z, p) =>
       z === zone && map[p] && !reserved.has(p) ? [p] : [],
@@ -102,7 +120,7 @@ export function hospital(rand: (n: number) => number) {
   return {
     key,
     locks,
-    hasKey: false,
+    keyHolder: -1,
     map,
     zones,
     doors,
@@ -113,6 +131,8 @@ export function hospital(rand: (n: number) => number) {
     core: pick("手术室"),
     pads: [pick("住院部"), pick("隔离病房")],
     exit: pick("急诊区"),
-    kits: [pick("药房"), pick("急诊区")],
+    kitCabinet: cabinets[rand(cabinets.length)].pos,
+    searched: [] as number[],
+    meds: 0,
   };
 }

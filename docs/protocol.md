@@ -9,6 +9,8 @@ start 仅房主且至少两人。up/down/left/right 间隔 115ms，use 间隔 18
 skill 使用独立职业能力，与 use 共用 180ms 输入间隔。每 500ms 服务端 tick。快照附 role、step、beam、eye（不可见为 null）、waves（仅声纳，id=-1 为巡目），玩家附 gaze 与 cool。blind 与 cool 单位为半秒。眼睛位置与射线分别裁剪。
 map 未知格为 -1，视野外队友 pos 与出口为 -1。targets 是可点格，scan 为当前回声路径，temporary 是其中不可直视的格，不写入记忆。returnPos 为发声瞬间的巡目位置或 -1。服务端不发送追踪路径。
 
-zones 为按格裁剪的科室名，未知位置为空字符串。props、kits 仅发直视内容，毗邻可见地面的墙砖只补绘墙体。急救包沿用 use，由服务器结算。
+zones 为按格裁剪的科室名，未知位置为空字符串。props、searched 仅发直视内容，毗邻可见地面的墙砖只补绘墙体。急救包沿用 use，由服务器结算。
 
-门操作发送 {"key":"door"}，可附相邻门格 pos。与 use 共用 180ms 限流，服务器验证邻接、通行权、占用和门冷却。nearbyDoor 为服务端选定的相邻门格，无门时为 -1。doors 包括直视、视野边沿和回声触及的门，map 值 0 关闭、1 开启。locks 为可见钥匙门，busy 为冷却中的可见门。key 为可见钥匙格或 -1，hasKey 为本层共享权限。sounds 仅发送到事件发生时听见的客户端，包含 id、pos、open、step，按楼层及 id 去重。
+所有交互使用 {"key":"use"}，180ms 限流，服务器验证邻接、通行权、占用和门冷却。nearbyDoor 为服务端选定的相邻门格，无门时为 -1。doors 包括直视、视野边沿和回声触及的门，map 值 0 关闭、1 开启。locks 为可见钥匙门，busy 为冷却中的可见门。key 为可见钥匙格或 -1，keyHolder 为持钥匙者的玩家下标，-1 表示无人持有。sounds 仅发送到事件发生时听见的客户端，包含 id、pos、open、step，按楼层及 id 去重。
+
+action 是当前 E 按钮的服务端提示。trapped 为陷落状态，facing 为最后移动方向的格偏移。meds 是共享包数量，搜到前不发送藏匿位置。waves 的 id 为 -1 巡目、-2 开门、-3 关门，非负为玩家下标。

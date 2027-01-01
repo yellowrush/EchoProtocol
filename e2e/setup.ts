@@ -1,7 +1,12 @@
 import { spawn } from "node:child_process";
 export default async function setup() {
   const child = spawn(process.execPath, ["apps/server/index.ts"], {
-    env: { ...process.env, PORT: "3198" },
+    env: {
+      ...process.env,
+      PORT: "3198",
+      NODE_ENV: "test",
+      ECHO_TEST_SEED: "1179",
+    },
     stdio: ["ignore", "pipe", "inherit"],
   });
   await new Promise<void>((resolve, reject) => {

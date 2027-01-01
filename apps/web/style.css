@@ -211,16 +211,6 @@ input {
   font-size: 14px;
 }
 
-#door {
-  width: 100%;
-  margin-top: 10px;
-  color: #ffc866;
-}
-#door:disabled {
-  color: #ec9479;
-}
-
-#door:disabled {
-  cursor: wait;
-  opacity: 0.78;
+[data-key="use"] {
+  font-size: 12px;
 }
