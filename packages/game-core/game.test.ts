@@ -40,10 +40,10 @@ test("relay, interlock and extraction", () => {
   act(g, 0, "use");
   expect(g.phase).toBe("won");
 });
-test("pit immobilizes rather than dealing damage", () => {
+test("pit immobilizes and costs one HP", () => {
   const g = create(4, 7),
     a = g.players[0];
-  a.hp = 1;
+  a.hp = 2;
   a.pos = g.traps[0] - 1;
   act(g, 0, "right");
   expect(g.phase).toBe("playing");

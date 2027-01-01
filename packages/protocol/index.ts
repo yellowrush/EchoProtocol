@@ -1,4 +1,7 @@
-export const dirs = { left: -1, right: 1, up: -23, down: 23 };
+export const width = 37,
+  height = 25,
+  mid = Math.floor(height / 2);
+export const dirs = { left: -1, right: 1, up: -width, down: width };
 export const signals = ["echo", "warn", "mark"];
 export const commands = [
   ...Object.keys(dirs),

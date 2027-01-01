@@ -13,7 +13,7 @@ test("wards, supplies and objectives have safe routes", () => {
       W + 1,
       g.map.length,
     );
-    expect(new Set(g.zones.filter(Boolean)).size).toBe(7);
+    expect(new Set(g.zones.filter(Boolean)).size).toBe(12);
     expect(
       [1, -1, W, -W].some(
         (d) =>

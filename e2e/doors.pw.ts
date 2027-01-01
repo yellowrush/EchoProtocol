@@ -27,7 +27,7 @@ test("players on two devices share a door and hear both changes", async ({
     await expect(b.locator("#team")).toContainText("P1 (" + x + "," + y + ")");
     await a.waitForTimeout(170);
   }
-  for (const k of "dssss") await walk(k);
+  for (const k of "dssssssss") await walk(k);
   while (x < 6 && !(await a.locator(".primary").innerText()).includes("开门"))
     await walk("d");
   await expect(a.locator(".primary")).toContainText("开门");
@@ -49,7 +49,7 @@ test("players on two devices share a door and hear both changes", async ({
   await b.keyboard.press("e");
   await expect(a.locator(".primary")).toContainText("关门");
   await b.keyboard.press("s");
-  await expect(a.locator("#team")).toContainText("P2 (" + x + ",6)");
+  await expect(a.locator("#team")).toContainText("P2 (" + x + ",10)");
   expect(errors).toEqual([]);
   await a.close();
   await b.close();

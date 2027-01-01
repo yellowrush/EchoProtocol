@@ -24,7 +24,7 @@ test("only the key holder operates the surgical door even after reclosing", () =
     p = g.locks[0],
     a = g.players[0],
     b = g.players[1];
-  a.pos = p + (p < 8 * W ? W : -W);
+  a.pos = p + (p < 12 * W ? W : -W);
   act(g, 0, "use", p);
   expect(g.map[p]).toBe(0);
   b.pos = g.key;
@@ -105,9 +105,9 @@ test("P2 can operate every ordinary and unlocked door from both sides", () => {
     g.keyHolder = 1;
     g.eye.blind = 999;
     for (const p of g.doors) {
-      const axis = [6, 10].includes(Math.floor(p / W)) ? W : 1;
+      const axis = [5, 19].includes(Math.floor(p / W)) ? 1 : W;
       for (const d of [axis, -axis]) {
-        g.players[1].pos = p + d;
+        g.players[0].pos = g.players[1].pos = p + d;
         expect(view(g, 1).doors).toContain(p);
         act(g, 1, "use");
         expect(g.map[p]).toBe(1);

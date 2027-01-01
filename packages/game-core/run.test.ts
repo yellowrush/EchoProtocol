@@ -41,7 +41,7 @@ test.each([2, 3, 4])("all floors using legal actions for %i players", (n) => {
     act(g, 0, "use");
     act(g, 0, "use");
     const lock = g.locks[0];
-    walk(0, lock + (lock < 8 * W ? W : -W));
+    walk(0, lock + (lock < 12 * W ? W : -W));
     act(g, 0, "use");
     expect(g.map[lock]).toBe(1);
     walk(1, g.core);

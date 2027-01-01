@@ -1,5 +1,11 @@
+import { width as W, mid } from "../protocol/index.ts";
 // 12 design pixels per tile, painted at 2x. Draw fixtures on their department floor.
 const tile: Record<string, string> = {
+  卫生间: "#305255",
+  清洁间: "#394a44",
+  消毒间: "#354859",
+  护士站: "#504450",
+  检验科: "#303c52",
   急诊区: "#493942",
   住院部: "#29404c",
   隔离病房: "#443e31",
@@ -18,8 +24,8 @@ export function paintTile(
   dim: boolean,
   scan: boolean,
 ) {
-  const x = (p % 23) * 24,
-    y = Math.floor(p / 23) * 24;
+  const x = (p % W) * 24,
+    y = Math.floor(p / W) * 24;
   function box(i: number, j: number, w: number, h: number, color: string) {
     c.fillStyle = color;
     c.fillRect(x + i * 2, y + j * 2, w * 2, h * 2);
@@ -60,7 +66,7 @@ export function paintTile(
       for (let i = 0; i < 4; i++) box(i + 4, 2 + i * 2, 1, 2, "#121e28");
       box(3, 6, 3, 1, "#182832");
     }
-    if (zone === "转运走廊" && Math.floor(p / 23) === 8) {
+    if (zone === "转运走廊" && Math.floor(p / W) === mid) {
       box(0, 5, 9, 1, "#dfac53");
       box(0, 7, 9, 1, "#dfac53");
     }
@@ -79,6 +85,22 @@ export function paintTile(
   }
   if (kind) box(1, 8, 10, 4, "#00000080");
   switch (kind) {
+    case "toilet":
+      box(2, 0, 8, 4, light);
+      box(7, 1, 2, 1, steel);
+      box(3, 4, 6, 7, light);
+      box(2, 5, 8, 4, light);
+      box(4, 5, 4, 4, steel);
+      box(4, 6, 4, 2, "#356879");
+      break;
+    case "sink":
+      box(1, 2, 10, 8, light);
+      box(2, 4, 8, 5, steel);
+      box(3, 5, 6, 3, "#31566a");
+      box(5, 1, 2, 5, light);
+      box(2, 3, 1, 1, "#dc6046");
+      box(9, 3, 1, 1, "#5085fe");
+      break;
     case "bed":
       box(1, 0, 10, 12, black);
       box(2, 0, 8, 10, steel);
@@ -177,8 +199,8 @@ export function battery(
 }
 function orient(c: CanvasRenderingContext2D, p: number) {
   c.save();
-  c.translate((p % 23) * 24 + 12, Math.floor(p / 23) * 24 + 12);
-  if (![6, 10].includes(Math.floor(p / 23))) c.rotate(Math.PI / 2);
+  c.translate((p % W) * 24 + 12, Math.floor(p / W) * 24 + 12);
+  if ([5, 19].includes(Math.floor(p / W))) c.rotate(Math.PI / 2);
 }
 export function movingPanel(
   c: CanvasRenderingContext2D,
@@ -186,7 +208,7 @@ export function movingPanel(
   fraction: number,
 ) {
   c.save();
-  c.translate((p % 23) * 24, Math.floor(p / 23) * 24);
+  c.translate((p % W) * 24, Math.floor(p / W) * 24);
   c.beginPath();
   c.rect(0, 0, 24, 24);
   c.clip();

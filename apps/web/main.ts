@@ -10,12 +10,14 @@ import { colors, hero, sprite } from "../../packages/assets/pixels.ts";
 import {
   join,
   doorSound,
+  footstep,
   send,
   tone,
   pulse,
 } from "../../packages/platform-adapter/web.ts";
 import {
   W,
+  H,
   levels,
   roles,
   distance,
@@ -25,8 +27,8 @@ import type { Packet } from "../../packages/protocol/index.ts";
 const el = (id: string) => document.getElementById(id)!;
 const screen = el("map") as HTMLCanvasElement;
 const canvas = document.createElement("canvas");
-canvas.width = screen.width;
-canvas.height = screen.height;
+canvas.width = W * 24;
+canvas.height = H * 24;
 const c = canvas.getContext("2d")!;
 hero((el("hero") as HTMLCanvasElement).getContext("2d")!);
 const input = document.querySelector("input")!;
@@ -70,9 +72,9 @@ const slides = new Map<number, { start: number; open: boolean }>();
 let slideFrame = 0;
 function present() {
   cols = overview ? W : 13;
-  rows = overview ? 17 : 10;
+  rows = overview ? H : 10;
   left = Math.max(0, Math.min(W - cols, (focus % W) - 6));
-  topRow = Math.max(0, Math.min(17 - rows, Math.floor(focus / W) - 5));
+  topRow = Math.max(0, Math.min(H - rows, Math.floor(focus / W) - 5));
   screenCtx.drawImage(
     canvas,
     left * 24,
@@ -150,12 +152,9 @@ function actors(g: View, id: number) {
     const k = [w.id, w.step, w.pos].join("/");
     if (!ripples.has(k)) {
       ripples.set(k, now);
-      if (w.id >= -1)
-        tone(
-          w.id < 0 ? 125 : 540,
-          ((w.pos % W) - (g.players[1].pos % W)) / 8,
-          0.024,
-        );
+      const pan = ((w.pos % W) - (g.players[1].pos % W)) / 8;
+      if (w.id === -1) tone(125, pan, 0.024);
+      else if (w.id >= 0) footstep(pan, w.id === id ? 0.115 : 0.075);
     }
     return { ...w, time: ripples.get(k)! };
   });
@@ -198,8 +197,15 @@ function actors(g: View, id: number) {
         c.fillRect(x, y + 18, 24, 3);
         icon(b.pos, "!", "#fff");
       }
-      c.fillStyle = colors[i];
-      c.fillRect(x + i * 6, y, 5, 3);
+      if (i === id) {
+        const count = g.players.filter((a) => a.pos === b.pos).length;
+        if (count > 1) {
+          c.fillStyle = "#eefcff";
+          c.font = "bold 10px monospace";
+          c.textAlign = "right";
+          c.fillText(String(count), x + 24, y + 10);
+        }
+      }
       if (i === id) {
         c.fillStyle = "#fff";
         c.fillRect(x + 8, y + 21, 8, 2);
@@ -323,10 +329,11 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     me.trapped ||
     (["开门", "关门"].includes(g.action) && g.busy.includes(g.nearbyDoor));
   if (me.trapped)
-    el("task").textContent =
-      "你陷入了地坑！用 Q 呼叫队友，等队友靠近按 E 拉起。";
+    el("task").textContent = me.caught
+      ? "你被巡目抓住！用 Q 呼救，队友靠近按 E 解救。"
+      : "你陷入了地坑！用 Q 呼叫队友，等队友靠近按 E 拉起。";
   else if (g.players.some((b) => b.trapped))
-    el("task").textContent = "队友陷落！靠近被困队友按 E 拉起。";
+    el("task").textContent = "队友被困！靠近被困队友按 E 拉起。";
   for (const sound of g.sounds)
     if (sound.id > lastSound) {
       lastSound = sound.id;
@@ -358,10 +365,10 @@ function render({ room, id, count, seconds, game: g }: Packet) {
         ? " · 钥匙 P" + (g.keyHolder + 1)
         : "") +
     (" · 急救包 ×" + g.meds);
-  const danger = g.beam.includes(me.pos);
+  const danger = !me.trapped && g.beam.includes(me.pos);
   const changed = previous?.step !== g.step;
   const d = e ? distance(e.pos, me.pos) : Infinity;
-  const text = danger ? "⚠ 被注视！立即离开红线 " + me.gaze + "/3" : tips[id];
+  const text = danger ? "⚠ 注视减速！快躲到掩体后 " + me.gaze + "/3" : tips[id];
   el("sense").textContent =
     (g.scan.length && !danger
       ? g.returnPos >= 0
@@ -412,6 +419,8 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     g.players.forEach((b, i) => {
       const from = lastView.players[i].pos;
       if (from === b.pos) return;
+      if (id !== 1 && from >= 0 && b.pos >= 0 && distance(from, b.pos) === 1)
+        footstep(((b.pos % W) - (me.pos % W)) / 8, id === i ? 0.115 : 0.055);
       if (
         from < 0 ||
         b.pos < 0 ||
@@ -512,12 +521,17 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       c.restore();
     }
   }
-  for (const p of g.beam) {
+
+  const cone = new Set(g.beam);
+  for (const p of cone) {
     const [x, y] = xy(p);
-    c.fillStyle = "#ff322455";
+    c.fillStyle = "#ff392757";
     c.fillRect(x, y, 24, 24);
-    c.fillStyle = "#ff604e";
-    c.fillRect(x, y + 21, 24, 2);
+    c.fillStyle = "#ff7057";
+    if (!cone.has(p - W)) c.fillRect(x, y, 24, 2);
+    if (!cone.has(p + W)) c.fillRect(x, y + 22, 24, 2);
+    if (!cone.has(p - 1)) c.fillRect(x, y, 2, 24);
+    if (!cone.has(p + 1)) c.fillRect(x + 22, y, 2, 24);
   }
 
   for (const [p, s] of landmarks) {
@@ -613,7 +627,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
           ? " · ? ♥"
           : " (" + (b.pos % W) + "," + Math.floor(b.pos / W) + ") ♥") +
         b.hp +
-        (b.trapped ? " 陷落" : "") +
+        (b.trapped ? (b.caught ? " 被捕" : " 陷落") : "") +
         (owner === i ? "ϟ" : "") +
         "  ";
       return s;

@@ -1,9 +1,9 @@
 import { hospital } from "./hospital.ts";
 import { distance, visible, flood } from "./perception.ts";
 export { distance } from "./perception.ts";
-import { dirs, signals } from "../protocol/index.ts";
-export const W = 23,
-  H = 17,
+import { dirs, signals, width, height } from "../protocol/index.ts";
+export const W = width,
+  H = height,
   levels = 6;
 export function create(n: number, seed: number, level = 1) {
   const rand = (m: number) =>
@@ -39,6 +39,7 @@ export function create(n: number, seed: number, level = 1) {
       pos: W + 1,
       hp: 4,
       trapped: false,
+      caught: false,
       facing: W,
       gaze: 0,
       cool: 0,
@@ -71,6 +72,12 @@ function investigate(g: Game, paths: Map<number, number>, source: number) {
 function adjacentDoor(g: Game, id: number) {
   return g.doors.find((d) => distance(d, g.players[id].pos) === 1) ?? -1;
 }
+// A captured key holder cannot open the only entrance for a rescuer.
+function separatesTeam(g: Game, p: number) {
+  if (!g.map[p] || !g.locks.includes(p)) return false;
+  const inside = g.players.filter((a) => g.zones[a.pos] === "手术室").length;
+  return inside > 0 && inside < g.players.length;
+}
 function toggleDoor(g: Game, id: number, target?: number) {
   const p = adjacentDoor(g, id);
   if (target !== undefined && target !== p) return;
@@ -80,7 +87,12 @@ function toggleDoor(g: Game, id: number, target?: number) {
     (g.locks.includes(p) && g.keyHolder !== id)
   )
     return;
-  if (g.players.some((b) => b.pos === p) || g.eye.pos === p) return;
+  if (
+    separatesTeam(g, p) ||
+    g.players.some((b) => b.pos === p) ||
+    g.eye.pos === p
+  )
+    return;
   const open = !g.map[p];
   g.map[p] = Number(open);
   g.doorReady[p] = g.step + 2;
@@ -100,11 +112,34 @@ function toggleDoor(g: Game, id: number, target?: number) {
 function sight(g: Game) {
   const { pos, dir, blind } = g.eye;
   if (blind) return [];
+
   const ray = [pos];
-  for (let i = 1; i <= 5 && g.map[pos + dir * i]; i++) ray.push(pos + dir * i);
+  const dx = Math.abs(dir) === 1 ? dir : 0,
+    dy = Math.trunc(dir / W);
+  for (let depth = 1; depth <= 6; depth++)
+    for (let side = -depth; side <= depth; side++) {
+      const x = (pos % W) + depth * dx - side * dy,
+        y = Math.floor(pos / W) + depth * dy + side * dx;
+      if (x < 1 || x >= W - 1 || y < 1 || y >= H - 1) continue;
+      const p = y * W + x;
+      if (g.map[p] && visible(g.map, pos, p, 6)) ray.push(p);
+    }
   return ray;
 }
-// One authoritative half-second per tick. Freeze patrol while locking on.
+export function moveDelay(g: Game, id: number) {
+  return sight(g).includes(g.players[id].pos) ? 310 : 115;
+}
+function immobilize(g: Game, a: Game["players"][number], caught: boolean) {
+  a.trapped = true;
+  a.caught = caught;
+  a.gaze = 0;
+  a.hp--;
+  if (!a.hp || g.players.every((b) => b.trapped)) {
+    g.phase = "lost";
+    g.reason = !a.hp ? "队员失去生命体征" : "全员被困，无人可救援";
+  }
+  return g.phase === "lost";
+}
 export function tick(g: Game) {
   if (g.phase !== "playing") return;
   g.step++;
@@ -120,7 +155,7 @@ export function tick(g: Game) {
       a.scan = [];
       a.returnPos = -1;
     }
-    if (!ray.includes(a.pos)) {
+    if (a.trapped || !ray.includes(a.pos)) {
       a.gaze = 0;
       continue;
     }
@@ -128,18 +163,14 @@ export function tick(g: Game) {
     if (++a.gaze >= 3) {
       a.gaze = 0;
       e.blind = 5;
-      if (--a.hp <= 0) {
-        g.phase = "lost";
-        g.reason = "被巡目锁定";
-        return;
-      }
+      if (immobilize(g, a, true)) return;
     }
   }
   if (e.blind) {
     e.blind--;
     return;
   }
-  if (locked || g.step % 2) return;
+  if (locked) return;
   const directions = [1, W, -1, -W];
   const options = directions.filter(
     (d) => g.map[e.pos + d] && e.pos + d !== W + 1,
@@ -148,7 +179,7 @@ export function tick(g: Game) {
   const choices = forward.length ? forward : options;
   if (!choices.length) return;
   if (g.lure.length) e.dir = g.lure.shift()! - e.pos;
-  else e.dir = choices[(Math.floor(g.step / 2) + e.pos) % choices.length];
+  else e.dir = choices[(g.step + e.pos) % choices.length];
   e.pos += e.dir;
   ripple(g, -1, e.pos);
 }
@@ -262,9 +293,11 @@ function interaction(g: Game, id: number) {
           ? g.keyHolder < 0
             ? "缺钥匙"
             : "等 P" + (g.keyHolder + 1)
-          : g.map[door]
-            ? "关门"
-            : "开门",
+          : separatesTeam(g, door)
+            ? "等队友"
+            : g.map[door]
+              ? "关门"
+              : "开门",
     };
   }
   const cabinet = g.props.find(
@@ -295,12 +328,8 @@ export function act(
     ripple(g, id, p);
     if (!sight(g).includes(p)) a.gaze = 0;
     if (g.traps.includes(p)) {
-      a.trapped = true;
       g.traps = g.traps.filter((t) => t !== p);
-      if (g.players.every((b) => b.trapped)) {
-        g.phase = "lost";
-        g.reason = "全员陷落，无人可救援";
-      }
+      immobilize(g, a, false);
       return;
     }
   }
@@ -355,6 +384,7 @@ export function act(
   const action = interaction(g, id);
   if (action.rescue !== undefined) {
     g.players[action.rescue].trapped = false;
+    g.players[action.rescue].caught = false;
     return;
   }
   if (action.door !== undefined) return toggleDoor(g, id, target);
