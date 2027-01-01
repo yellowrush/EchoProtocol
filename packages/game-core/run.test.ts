@@ -8,12 +8,21 @@ test.each([2, 3, 4])("all floors using legal actions for %i players", (n) => {
     const paths = new Map<number, string[]>([[start, []]]);
     for (const [p, path] of paths) {
       if (p === target) {
-        for (const key of path) act(g, id, key);
+        for (const key of path) {
+          const p = g.players[id].pos + dirs[key as keyof typeof dirs];
+          if (!g.map[p]) act(g, id, "door", p);
+          act(g, id, key);
+        }
         return;
       }
       for (const [k, d] of Object.entries(dirs)) {
         const q = p + d;
-        if (g.map[q] && !paths.has(q) && !g.traps.includes(q))
+        if (
+          (g.map[q] ||
+            (g.doors.includes(q) && (g.hasKey || !g.locks.includes(q)))) &&
+          !paths.has(q) &&
+          !g.traps.includes(q)
+        )
           paths.set(q, [...path, k]);
       }
     }
@@ -21,6 +30,9 @@ test.each([2, 3, 4])("all floors using legal actions for %i players", (n) => {
   }
   for (let l = 1; l <= levels; l++) {
     expect(g.level).toBe(l);
+    walk(0, g.key);
+    act(g, 0, "use");
+    expect(g.hasKey).toBe(true);
     walk(0, g.pads[0]);
     walk(1, g.pads[1]);
     walk(0, g.cell);

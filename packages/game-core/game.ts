@@ -21,6 +21,15 @@ export function create(n: number, seed: number, level = 1) {
     },
     step: 0,
     lure: [] as number[],
+    soundId: 0,
+    sounds: [] as {
+      id: number;
+      pos: number;
+      open: boolean;
+      step: number;
+      listeners: number[];
+    }[],
+    doorReady: {} as Record<number, number>,
     waves: [] as { pos: number; id: number; step: number }[],
 
     open: false,
@@ -47,6 +56,41 @@ export const roles = ["光谱", "声纳", "工程师", "灵媒"];
 function ripple(g: Game, id: number, pos: number) {
   g.waves.push({ id, pos, step: g.step });
 }
+// The sound originates at the threshold, including when the door has just shut.
+function investigate(g: Game, paths: Map<number, number>, source: number) {
+  if (!paths.has(g.eye.pos)) return;
+  g.lure = [];
+  let p = g.eye.pos;
+  while (p !== source) {
+    p = paths.get(p)!;
+    if (g.map[p]) g.lure.push(p);
+  }
+}
+function toggleDoor(g: Game, id: number, target?: number) {
+  const me = g.players[id];
+  const p = g.doors.find(
+    (d) => distance(d, me.pos) === 1 && (target === undefined || target === d),
+  );
+  if (
+    p === undefined ||
+    g.step < (g.doorReady[p] ?? 0) ||
+    (g.locks.includes(p) && !g.hasKey)
+  )
+    return;
+  if (g.players.some((b) => b.pos === p) || g.eye.pos === p) return;
+  const open = !g.map[p];
+  g.map[p] = Number(open);
+  g.doorReady[p] = g.step + 2;
+  if (!open) {
+    const cut = g.lure.indexOf(p);
+    if (cut >= 0) g.lure.length = cut;
+    for (const a of g.players) if (!sight(g).includes(a.pos)) a.gaze = 0;
+  }
+  const paths = flood(g.map, p, 6);
+  investigate(g, paths, p);
+  const listeners = g.players.flatMap((a, i) => (paths.has(a.pos) ? [i] : []));
+  g.sounds.push({ id: ++g.soundId, pos: p, open, step: g.step, listeners });
+}
 function sight(g: Game) {
   const { pos, dir, blind } = g.eye;
   if (blind) return [];
@@ -58,6 +102,7 @@ function sight(g: Game) {
 export function tick(g: Game) {
   if (g.phase !== "playing") return;
   g.step++;
+  g.sounds = g.sounds.filter((s) => g.step - s.step < 3);
   g.waves = g.waves.filter((w) => g.step - w.step < 3);
   const e = g.eye,
     ray = sight(g);
@@ -107,7 +152,7 @@ export function view(g: Game, id: number) {
   const sees = (p: number) => visible(g.map, me.pos, p, id === 0 ? 6 : 3);
   // Visible flooring exposes its bordering masonry, never objects beyond it.
   const surfaces = new Set<number>();
-  const fixtures = new Set(g.props.map((o) => o.pos));
+  const fixtures = new Set([...g.doors, ...g.props.map((o) => o.pos)]);
   g.map.forEach((v, p) => {
     if (!v || !sees(p)) return;
     for (const d of [-W - 1, -W, 1 - W, -1, 1, W - 1, W, W + 1]) {
@@ -119,7 +164,7 @@ export function view(g: Game, id: number) {
   const hear = id === 1 ? flood(g.map, me.pos, 7) : null;
   const localEye =
     sees(g.eye.pos) || (id === 3 && distance(me.pos, g.eye.pos) <= 5);
-  const { lure, ...state } = g;
+  const { lure, doorReady, soundId, sounds, ...state } = g;
   return {
     ...state,
     role: roles[id],
@@ -127,6 +172,12 @@ export function view(g: Game, id: number) {
     props: g.props.filter((o) => sees(o.pos)),
     kits: g.kits.filter(sees),
     doors: g.doors.filter(sees),
+    busy: g.doors.filter((p) => sees(p) && g.step < (doorReady[p] ?? 0)),
+    locks: g.locks.filter(sees),
+    key: sees(g.key) ? g.key : -1,
+    sounds: sounds
+      .filter((s) => s.listeners.includes(id))
+      .map(({ listeners, ...event }) => event),
     targets: g.map.flatMap((v, p) =>
       v && distance(me.pos, p) <= 3 && sees(p) ? [p] : [],
     ),
@@ -164,6 +215,7 @@ export function act(
 ) {
   const a = g.players[id];
   if (!a || g.phase !== "playing") return;
+  if (key === "door") return toggleDoor(g, id, target);
   if (Object.hasOwn(dirs, key)) {
     const p = a.pos + dirs[key as keyof typeof dirs];
     if (!g.map[p]) return;
@@ -196,14 +248,7 @@ export function act(
       a.echo = 24;
       a.scan = [...paths.keys()];
       a.returnPos = paths.has(g.eye.pos) ? g.eye.pos : -1;
-      if (a.returnPos >= 0) {
-        g.lure = [];
-        let p = g.eye.pos;
-        while (p !== a.pos) {
-          p = paths.get(p)!;
-          g.lure.push(p);
-        }
-      }
+      investigate(g, paths, a.pos);
     } else {
       if (a.ping) return;
       if (target !== undefined) {
@@ -226,6 +271,11 @@ export function act(
   }
   if (g.pads.every((p) => g.players.some((b) => b.pos === p))) g.open = true;
   if (key !== "use") return;
+  if (a.pos === g.key) {
+    g.hasKey = true;
+    g.key = -1;
+    return;
+  }
   if (g.kits.includes(a.pos) && a.hp < 4) {
     a.hp = Math.min(4, a.hp + 2);
     g.kits = g.kits.filter((p) => p !== a.pos);

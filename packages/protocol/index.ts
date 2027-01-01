@@ -4,6 +4,7 @@ export const commands = [
   ...Object.keys(dirs),
   ...signals,
   "skill",
+  "door",
   "use",
   "start",
 ];

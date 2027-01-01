@@ -1,8 +1,14 @@
-import { paintTile, medkit } from "../../packages/assets/hospital.ts";
+import {
+  paintTile,
+  medkit,
+  doorPanel,
+  keySprite,
+} from "../../packages/assets/hospital.ts";
 import "./style.css";
 import { colors, hero, sprite } from "../../packages/assets/pixels.ts";
 import {
   join,
+  doorSound,
   send,
   tone,
   pulse,
@@ -83,8 +89,10 @@ el("zoom").onclick = () => {
 };
 const fittings = new Map<
   number,
-  { zone: string; kind: string; door: boolean }
+  { zone: string; kind: string; door: boolean; locked: boolean }
 >();
+let lastSound = 0;
+const doorBtn = el("door") as HTMLButtonElement;
 const skill = el("ability") as HTMLButtonElement;
 const tips = [
   "夜视 · 直视 6 格，标出双板和电池",
@@ -209,6 +217,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
 
   if (!previous || previous.level !== g.level) {
     memory.clear();
+    lastSound = 0;
     fittings.clear();
     landmarks.clear();
     ripples.clear();
@@ -229,10 +238,41 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       ? label[0] + " " + Math.ceil(delay / 2) + "s"
       : label;
   }
+
+  if (!g.hasKey) el("task").textContent += " 药房取钥匙。";
   focus = me.pos;
+  const door = g.doors.find((p) => distance(me.pos, p) === 1);
+  doorBtn.hidden = door === undefined;
+  if (door !== undefined) {
+    const locked = g.locks.includes(door) && !g.hasKey;
+    const blocked =
+      g.players.some((a) => a.pos === door) || g.eye?.pos === door;
+    doorBtn.disabled = locked || blocked || g.busy.includes(door);
+    doorBtn.textContent = locked
+      ? "手术室上锁 · 去药房找钥匙"
+      : blocked
+        ? "门口被占用"
+        : g.map[door]
+          ? "G 关门 · 有声"
+          : "G 开门 · 有声";
+  }
+  for (const sound of g.sounds)
+    if (sound.id > lastSound) {
+      lastSound = sound.id;
+      doorSound(sound.open, ((sound.pos % W) - (me.pos % W)) / 6);
+      notice(
+        sound.open ? "听见开门声 · 6 步内可引怪" : "听见关门声 · 6 步内可引怪",
+      );
+    }
+  if (previous?.level === g.level && g.hasKey && !previous.hasKey) {
+    tone(940);
+    notice("已取得手术室钥匙 · 全队共享");
+  }
+
   el("ward").textContent =
     "✚  第七医院  /  " +
     g.zones[me.pos] +
+    (me.pos === g.key ? " · E 拾取钥匙" : g.hasKey ? " · 持钥匙" : "") +
     (g.kits.includes(me.pos)
       ? me.hp === 4
         ? " · 生命已满"
@@ -298,9 +338,14 @@ function render({ room, id, count, seconds, game: g }: Packet) {
         zone: g.zones[p],
         kind: g.props.find((o) => o.pos === p)?.kind || "",
         door: g.doors.includes(p),
+        locked: g.locks.includes(p),
       });
     }
     const f = fittings.get(p);
+    if (f?.door && memory.get(p) === 0) {
+      doorPanel(c, x, y, f.locked && !g.hasKey, v === -1);
+      return;
+    }
     paintTile(
       c,
       p,
@@ -312,6 +357,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       scan.has(p),
     );
   });
+  if (g.key >= 0) keySprite(c, ...(xy(g.key) as [number, number]));
   for (const p of g.kits) medkit(c, ...(xy(p) as [number, number]));
 
   if (a) {
@@ -497,6 +543,7 @@ const keys: Record<string, string> = {
   arrowdown: "down",
   arrowleft: "left",
   arrowright: "right",
+  g: "door",
   e: "use",
   q: "echo",
   r: "warn",
