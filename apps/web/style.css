@@ -169,3 +169,23 @@ input {
     margin-top: 8vh;
   }
 }
+
+#sense {
+  font-size: 13px;
+  color: #b9dbec;
+}
+#ability {
+  width: 100%;
+  margin-top: 10px;
+  color: #c4b8ff;
+}
+#ability:disabled {
+  opacity: 0.65;
+}
+#map.danger {
+  border-color: #ff6549;
+  box-shadow: 0 0 18px #ff403855;
+}
+#map {
+  max-width: min(100%, 68vh);
+}

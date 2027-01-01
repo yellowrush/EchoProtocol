@@ -1,7 +1,18 @@
 import "./style.css";
 import { colors, hero, sprite } from "../../packages/assets/pixels.ts";
-import { join, send, tone } from "../../packages/platform-adapter/web.ts";
-import { W, levels } from "../../packages/game-core/game.ts";
+import {
+  join,
+  send,
+  tone,
+  pulse,
+} from "../../packages/platform-adapter/web.ts";
+import {
+  W,
+  levels,
+  roles,
+  distance,
+  type View,
+} from "../../packages/game-core/game.ts";
 import type { Packet } from "../../packages/protocol/index.ts";
 const el = (id: string) => document.getElementById(id)!;
 const canvas = el("map") as HTMLCanvasElement,
@@ -35,11 +46,67 @@ function icon(p: number, s: string, color: string) {
   c.font = "bold 18px sans-serif";
   c.fillText(s, x + 12, y + 18);
 }
+
+const skill = el("ability") as HTMLButtonElement;
+const tips = [
+  "夜视 · 全图可见，标出双板和电池",
+  "听振 · 蓝环为脚步，红环为巡目，留意红刺",
+  "电感 · 虚线内红刺可放电清除",
+  "灵感 · 隔墙感知巡目，心跳越急距离越近",
+];
+let previous: View | undefined,
+  animation = 0;
+const base = document.createElement("canvas");
+base.width = canvas.width;
+base.height = canvas.height;
+const ripples = new Map<string, number>();
+function sonar(g: View) {
+  base.getContext("2d")!.drawImage(canvas, 0, 0);
+  const now = performance.now();
+  for (const [k, time] of ripples) if (now - time > 1800) ripples.delete(k);
+  const events = g.waves.map((w) => {
+    const k = [w.id, w.step, w.pos].join("/");
+    if (!ripples.has(k)) {
+      ripples.set(k, now);
+      tone(
+        w.id < 0 ? 125 : 540,
+        ((w.pos % W) - (g.players[1].pos % W)) / 8,
+        0.024,
+      );
+    }
+    return { ...w, time: ripples.get(k)! };
+  });
+  function draw() {
+    c.drawImage(base, 0, 0);
+    let more = false;
+    for (const w of events) {
+      const t = (performance.now() - w.time) / 1150;
+      if (t >= 1) continue;
+      more = true;
+      const [x, y] = xy(w.pos);
+      c.strokeStyle = w.id < 0 ? "#ff665f" : "#6adfff";
+      c.lineWidth = 1.5;
+      c.globalAlpha = 1 - t;
+      for (const r of [5, 10]) {
+        c.beginPath();
+        c.arc(x + 12, y + 12, r + 18 * t, 0, Math.PI * 2);
+        c.stroke();
+      }
+    }
+    c.globalAlpha = 1;
+    if (more) animation = requestAnimationFrame(draw);
+  }
+  draw();
+}
 function render({ room, id, count, seconds, game: g }: Packet) {
+  cancelAnimationFrame(animation);
   active = g?.phase === "playing";
   el("lobby").hidden = active;
   el("play").hidden = !active;
   if (!g || !active) {
+    previous = undefined;
+    ripples.clear();
+    stop();
     el("status").textContent =
       (g?.phase === "won"
         ? "撤离成功！"
@@ -54,6 +121,8 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     el("hint").textContent =
       "你是 P" +
       (id + 1) +
+      " " +
+      roles[id] +
       " · " +
       (count < 2
         ? "分享房间代号，等待队友加入"
@@ -64,10 +133,9 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     el("start").textContent = g ? "重新开始" : "开始探索";
     return;
   }
-  const a = id % 2 === 0,
+  const a = id === 0,
     owner = g.owner;
-  el("role").textContent =
-    "P" + (id + 1) + (a ? " 光谱" : " 声纳") + " · " + room;
+  el("role").textContent = "P" + (id + 1) + (" " + g.role) + " · " + room;
   el("role").style.color = colors[id];
   el("clock").textContent =
     "层 " +
@@ -83,9 +151,49 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     : (!g.open ? "两人同时分站两块青色 ◎，光谱点图指路。" : "双板已激活。") +
       (owner < 0
         ? "光谱站到黄色 ϟ 按 E 拾取电池。"
-        : owner % 2 === 0
+        : owner === 0
           ? "P" + (owner + 1) + " 靠近声纳按 E 交接电池。"
           : "P" + (owner + 1) + " 在紫色 ◆ 按 E 回收核心，需激活双板。");
+
+  const me = g.players[id],
+    e = g.eye;
+  const danger = g.beam.includes(me.pos);
+  const changed = previous?.step !== g.step;
+  const d = e ? distance(e.pos, me.pos) : Infinity;
+  const text = danger ? "⚠ 被注视！立即离开红线 " + me.gaze + "/3" : tips[id];
+  el("sense").textContent =
+    text + (e?.blind ? " · 巡目闭眼 " + Math.ceil(e.blind / 2) + "s" : "");
+  canvas.classList.toggle("danger", danger);
+  skill.hidden = id < 2;
+  skill.disabled = !!me.cool;
+  skill.textContent =
+    (id === 2 ? "空格 · 放电清障" : "空格 · 遮蔽巡目") +
+    (me.cool ? " · " + Math.ceil(me.cool / 2) + "s" : "");
+  if (previous && previous.level === g.level) {
+    if (previous.players[id].hp > me.hp) {
+      tone(90);
+      pulse(160);
+    } else if (danger && (changed || !previous.beam.includes(me.pos))) {
+      tone(240);
+      pulse(60);
+    } else if (
+      id === 3 &&
+      changed &&
+      e &&
+      !e.blind &&
+      g.step % (d < 5 ? 1 : d < 10 ? 2 : 4) === 0
+    ) {
+      tone(106, 0, 0.06);
+      pulse(25);
+    }
+    if (me.cool > previous.players[id].cool) {
+      tone(id === 2 ? 810 : 310);
+      pulse(85);
+    }
+    if (id === 2 && g.traps.length > previous.traps.length) tone(610);
+    if (a && g.open && !previous.open) tone(880);
+  }
+  previous = g;
   g.map.forEach((v, p) => {
     const [x, y] = xy(p);
     c.fillStyle = v ? "#0c1622" : "#18283c";
@@ -100,17 +208,87 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       c.fillRect(x + 5 + (p % 11), y + 8, 2, 2);
     }
   });
+
+  if (a) {
+    c.fillStyle = "#00ffa51a";
+    c.fillRect(0, 0, canvas.width, canvas.height);
+  } else {
+    const [x, y] = xy(me.pos);
+    const light = c.createRadialGradient(
+      x + 12,
+      y + 12,
+      46,
+      x + 12,
+      y + 12,
+      130,
+    );
+    light.addColorStop(0, "#00081400");
+    light.addColorStop(1, "#010615bd");
+    c.fillStyle = light;
+    c.fillRect(0, 0, canvas.width, canvas.height);
+    if (id === 2) {
+      c.save();
+      c.strokeStyle = "#bda0ff";
+      c.lineWidth = 1;
+      c.setLineDash([4, 5]);
+      c.beginPath();
+      c.arc(x + 12, y + 12, 96, 0, 7);
+      c.stroke();
+      c.restore();
+    }
+  }
+  for (const p of g.beam) {
+    const [x, y] = xy(p);
+    c.fillStyle = "#ff322455";
+    c.fillRect(x, y, 24, 24);
+    c.fillStyle = "#ff604e";
+    c.fillRect(x, y + 21, 24, 2);
+  }
   g.traps.forEach((p) => icon(p, "▲", "#ff665f"));
   g.pads.forEach((p) => icon(p, "◎", g.open ? "#497777" : colors[0]));
   icon(g.cell, "ϟ", "#ffda5b");
   icon(g.core, g.loaded ? "" : "◆", "#d6a6ff");
   icon(g.exit, "⇧", g.loaded ? "#9eff73" : "#577765");
-  g.players.forEach((b, i) => {
+  g.players.forEach((_, offset) => {
+    const i = (id + 1 + offset) % g.players.length;
+    const b = g.players[i];
     const [x, y] = xy(b.pos);
     sprite(c, x + 4, y + 3, colors[i]);
     c.fillStyle = colors[i];
     c.fillRect(x + i * 6, y, 5, 3);
+    if (i === id) {
+      c.fillStyle = "#fff";
+      c.fillRect(x + 8, y + 21, 8, 2);
+    }
   });
+
+  if (e) {
+    const [x, y] = xy(e.pos);
+    c.save();
+    c.translate(x + 12, y + 12);
+    c.shadowColor = e.blind ? "#7891aa" : "#ff3523";
+    c.shadowBlur = 9;
+    c.fillStyle = e.blind ? "#8799ac" : "#ff483c";
+    for (let i = -3; i <= 3; i++)
+      c.fillRect(-11 + Math.abs(i) * 2, i * 3 - 1, 22 - Math.abs(i) * 4, 3);
+    c.shadowBlur = 0;
+    c.fillStyle = "#230d23";
+    c.fillRect(-9, -5, 18, 10);
+    if (!e.blind) {
+      c.translate(
+        Math.abs(e.dir) === 1 ? 4 * e.dir : 0,
+        Math.trunc(e.dir / W) * 3,
+      );
+      c.fillStyle = "#ffe797";
+      c.fillRect(-3, -5, 6, 10);
+      c.fillStyle = "#fff";
+      c.fillRect(-3, -4, 3, 3);
+    } else {
+      c.fillStyle = "#91a9bd";
+      c.fillRect(-9, 0, 18, 2);
+    }
+    c.restore();
+  }
   for (const m of g.marks) {
     const [x, y] = xy(m.pos);
     c.strokeStyle =
@@ -124,6 +302,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       last = m.time;
     }
   }
+  if (id === 1) sonar(g);
   const m = g.marks.at(-1);
   el("signal").textContent = m
     ? "P" +
@@ -180,6 +359,7 @@ function press(k: string) {
   }
 }
 const keys: Record<string, string> = {
+  " ": "skill",
   w: "up",
   a: "left",
   s: "down",

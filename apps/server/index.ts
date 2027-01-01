@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { WebSocketServer, type WebSocket } from "ws";
-import { create, act, view } from "../../packages/game-core/game.ts";
+import { create, act, view, tick } from "../../packages/game-core/game.ts";
 import { commands, signals } from "../../packages/protocol/index.ts";
 const http = createServer(async (req, res) => {
   const path = req.url!.split("?")[0];
@@ -99,7 +99,7 @@ server.on("connection", (ws, req) => {
         if (now < ping) return;
         ping = now + 300;
       } else {
-        if (key === "use") {
+        if (key === "use" || key === "skill") {
           if (now < useAt) return;
           useAt = now + 180;
         } else {
@@ -128,6 +128,7 @@ server.on("connection", (ws, req) => {
 setInterval(() => {
   for (const [room, r] of rooms) {
     if (r.game?.phase === "playing") {
+      tick(r.game);
       r.game.marks = r.game.marks.filter((m) => Date.now() - m.time < 6000);
       send(room, r);
     }

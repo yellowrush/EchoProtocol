@@ -20,7 +20,7 @@
           <small>EXPEDITION &nbsp; // &nbsp; 01</small>
           <h1>回声协议</h1>
           <p>
-            同一座地牢，两种视野。<br />同步踏板，传递电池，带着核心一起撤离。
+            同一座地牢，四种感知。<br />同步踏板，传递电池，带着核心一起撤离。
           </p>
           <label>房间代号 &nbsp; / &nbsp; 与队友输入相同的四位字母或数字</label>
           <div class="row">
@@ -44,6 +44,7 @@
         <p id="task"></p>
         <canvas width="552" height="408" id="map"></canvas>
         <div id="team"></div>
+        <div id="sense"></div>
         <div id="signal"></div>
         <div class="controls">
           <div class="pad">
@@ -58,9 +59,9 @@
             ><button class="primary" data-key="use">E 交互</button>
           </div>
         </div>
+        <button id="ability" data-key="skill" hidden></button>
         <p class="help">
-          WASD / 方向键移动 · 点地图标记，右键警告 · 可与队友重叠<br />光谱看踏板与电池，声纳看红刺与核心。信号持续
-          6 秒。
+          WASD / 方向键移动 · 点地图标记，右键警告 · 可与队友重叠<br />红色射线是巡目的视线。立刻横移或躲进墙后，持续锁定会扣血。
         </p>
       </section>
     </main>
