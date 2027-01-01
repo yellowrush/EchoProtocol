@@ -1,0 +1,24 @@
+{
+  "name": "echo-protocol",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.12.4",
+  "scripts": {
+    "build": "tsc --noEmit && vite build apps/web",
+    "start": "node apps/server/index.ts",
+    "test": "vitest run",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "vite": "^7.3.0",
+    "typescript": "~5.9.3",
+    "vitest": "^4.0.18",
+    "@playwright/test": "^1.58.0",
+    "@types/node": "^24",
+    "@types/ws": "^8",
+    "prettier": "^3.7.4"
+  }
+}
