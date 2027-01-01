@@ -14,9 +14,17 @@ test("wards, supplies and objectives have safe routes", () => {
       g.map.length,
     );
     expect(new Set(g.zones.filter(Boolean)).size).toBe(7);
+    expect(
+      [1, -1, W, -W].some(
+        (d) =>
+          safe.has(g.kitCabinet + d) &&
+          !g.doors.some((p) => [1, W].includes(Math.abs(p - g.kitCabinet - d))),
+      ),
+    ).toBe(true);
+    expect(g.traps.every((p) => g.zones[p] !== "手术室")).toBe(true);
     expect(g.zones[g.cell]).toBe("配电室");
     expect(g.zones[g.core]).toBe("手术室");
-    const items = [...g.pads, g.cell, g.exit, g.core, ...g.kits];
+    const items = [...g.pads, g.cell, g.exit, g.core, g.key];
     expect(new Set(items).size).toBe(items.length);
     expect(
       g.map.every((v, p) => !v || g.traps.includes(p) || safe.has(p)),
@@ -29,16 +37,24 @@ test("wards, supplies and objectives have safe routes", () => {
 test("hospital information is local and first aid is shared", () => {
   const g = create(2, 45),
     a = g.players[0],
-    kit = g.kits[0];
-  expect(view(g, 0).zones[g.core]).toBe("");
-  expect(view(g, 0).props.length).toBeLessThan(g.props.length);
-  a.pos = kit;
-  act(g, 0, "use");
-  expect(g.kits).toContain(kit);
+    kit = g.kitCabinet;
+  expect(view(g, 0)).not.toHaveProperty("kitCabinet");
+  expect(g.props.some((o) => o.kind === "cabinet" && o.pos === kit)).toBe(true);
+  for (const o of g.props.filter((o) => o.kind === "cabinet")) {
+    for (const d of [1, -1, W, -W]) {
+      if (!g.map[o.pos + d]) continue;
+      a.pos = o.pos + d;
+      for (let i = 0; i < 3; i++)
+        if (view(g, 0).action === "搜索") act(g, 0, "use");
+    }
+  }
+  expect(g.meds).toBe(1);
+  expect(g.searched).toContain(kit);
+  a.pos = W + 1;
   a.hp = 1;
   act(g, 0, "use");
+  expect(g.meds).toBe(0);
   expect(a.hp).toBe(3);
-  expect(g.kits).not.toContain(kit);
 });
 
 test("masonry frames visible floors without revealing the next department", () => {

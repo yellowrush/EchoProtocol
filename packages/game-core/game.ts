@@ -38,6 +38,8 @@ export function create(n: number, seed: number, level = 1) {
     players: Array.from({ length: n }, () => ({
       pos: W + 1,
       hp: 4,
+      trapped: false,
+      facing: W,
       gaze: 0,
       cool: 0,
       ping: 0,
@@ -75,7 +77,7 @@ function toggleDoor(g: Game, id: number, target?: number) {
   if (
     p < 0 ||
     g.step < (g.doorReady[p] ?? 0) ||
-    (g.locks.includes(p) && !g.hasKey)
+    (g.locks.includes(p) && g.keyHolder !== id)
   )
     return;
   if (g.players.some((b) => b.pos === p) || g.eye.pos === p) return;
@@ -89,7 +91,10 @@ function toggleDoor(g: Game, id: number, target?: number) {
   }
   const paths = flood(g.map, p, 6);
   investigate(g, paths, p);
-  const listeners = g.players.flatMap((a, i) => (paths.has(a.pos) ? [i] : []));
+  ripple(g, open ? -2 : -3, p);
+  const listeners = g.players.flatMap((a, i) =>
+    (i === 1 ? distance(p, a.pos) <= 10 : paths.has(a.pos)) ? [i] : [],
+  );
   g.sounds.push({ id: ++g.soundId, pos: p, open, step: g.step, listeners });
 }
 function sight(g: Game) {
@@ -174,13 +179,15 @@ export function view(g: Game, id: number) {
   const hear = id === 1 ? flood(g.map, me.pos, 7) : null;
   const localEye =
     sees(g.eye.pos) || (id === 3 && distance(me.pos, g.eye.pos) <= 5);
-  const { lure, doorReady, soundId, sounds, ...state } = g;
+  const { lure, doorReady, soundId, sounds, kitCabinet, searched, ...state } =
+    g;
   return {
     ...state,
     role: roles[id],
     zones: g.zones.map((z, p) => (sees(p) ? z : "")),
     props: g.props.filter((o) => sees(o.pos)),
-    kits: g.kits.filter(sees),
+    searched: searched.filter(sees),
+    action: interaction(g, id).label,
     doors,
     nearbyDoor,
     busy: doors.filter((p) => g.step < (doorReady[p] ?? 0)),
@@ -203,7 +210,11 @@ export function view(g: Game, id: number) {
     blind: g.eye.blind,
     beam: sight(g).filter(sees),
     eye: localEye ? g.eye : null,
-    waves: hear ? g.waves.filter((w) => hear.has(w.pos)) : [],
+    waves: hear
+      ? g.waves.filter((w) =>
+          w.id < 0 ? distance(me.pos, w.pos) <= 10 : hear.has(w.pos),
+        )
+      : [],
     traps:
       id === 1
         ? g.traps.filter(sensed)
@@ -217,6 +228,55 @@ export function view(g: Game, id: number) {
   };
 }
 export type View = ReturnType<typeof view>;
+
+function interaction(g: Game, id: number) {
+  const a = g.players[id];
+  if (a.trapped) return { label: "等待救援" };
+  const rescue = g.players.findIndex(
+    (b) => b.trapped && distance(a.pos, b.pos) <= 1,
+  );
+  if (rescue >= 0) return { label: "拉起 P" + (rescue + 1), rescue };
+  if (a.pos === g.key) return { label: "拿钥匙" };
+  if (!g.loaded && g.owner < 0 && id === 0 && a.pos === g.cell)
+    return { label: "拿电池" };
+  if (
+    !g.loaded &&
+    g.owner === 0 &&
+    id === 0 &&
+    distance(a.pos, g.players[1].pos) <= 1
+  )
+    return { label: "交电池" };
+  if (!g.loaded && g.owner === id && g.open && a.pos === g.core)
+    return { label: "取核心" };
+  if (g.loaded && g.players.every((b) => b.pos === g.exit))
+    return { label: "撤离" };
+  const door = adjacentDoor(g, id);
+  if (door >= 0) {
+    const occupied =
+      g.eye.pos === door || g.players.some((b) => b.pos === door);
+    return {
+      door,
+      label: occupied
+        ? "门被占用"
+        : g.locks.includes(door) && g.keyHolder !== id
+          ? g.keyHolder < 0
+            ? "缺钥匙"
+            : "等 P" + (g.keyHolder + 1)
+          : g.map[door]
+            ? "关门"
+            : "开门",
+    };
+  }
+  const cabinet = g.props.find(
+    (o) =>
+      o.kind === "cabinet" &&
+      distance(o.pos, a.pos) === 1 &&
+      !g.searched.includes(o.pos),
+  );
+  if (cabinet) return { label: "搜索", cabinet: cabinet.pos };
+  if (g.meds && a.hp < 4) return { label: "治疗", heal: true };
+  return { label: "交互" };
+}
 export function act(
   g: Game,
   id: number,
@@ -226,16 +286,21 @@ export function act(
 ) {
   const a = g.players[id];
   if (!a || g.phase !== "playing") return;
-  if (key === "door") return toggleDoor(g, id, target);
+  if (a.trapped && !signals.includes(key)) return;
   if (Object.hasOwn(dirs, key)) {
     const p = a.pos + dirs[key as keyof typeof dirs];
     if (!g.map[p]) return;
+    a.facing = p - a.pos;
     a.pos = p;
     ripple(g, id, p);
     if (!sight(g).includes(p)) a.gaze = 0;
-    if (g.traps.includes(p) && --a.hp <= 0) {
-      g.phase = "lost";
-      g.reason = "队员失去生命体征";
+    if (g.traps.includes(p)) {
+      a.trapped = true;
+      g.traps = g.traps.filter((t) => t !== p);
+      if (g.players.every((b) => b.trapped)) {
+        g.phase = "lost";
+        g.reason = "全员陷落，无人可救援";
+      }
       return;
     }
   }
@@ -287,16 +352,28 @@ export function act(
   }
   if (g.pads.every((p) => g.players.some((b) => b.pos === p))) g.open = true;
   if (key !== "use") return;
+  const action = interaction(g, id);
+  if (action.rescue !== undefined) {
+    g.players[action.rescue].trapped = false;
+    return;
+  }
+  if (action.door !== undefined) return toggleDoor(g, id, target);
+  if (action.cabinet !== undefined) {
+    g.searched.push(action.cabinet);
+    if (action.cabinet === g.kitCabinet) g.meds++;
+    return;
+  }
+  if (action.heal) {
+    a.hp = Math.min(4, a.hp + 2);
+    g.meds--;
+    return;
+  }
   if (a.pos === g.key) {
-    g.hasKey = true;
+    g.keyHolder = id;
     g.key = -1;
     return;
   }
-  if (g.kits.includes(a.pos) && a.hp < 4) {
-    a.hp = Math.min(4, a.hp + 2);
-    g.kits = g.kits.filter((p) => p !== a.pos);
-    return;
-  }
+
   if (!g.loaded) {
     if (g.owner === -1 && a.pos === g.cell && id === 0) {
       g.owner = id;

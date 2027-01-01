@@ -10,7 +10,7 @@ test.each([2, 3, 4])("all floors using legal actions for %i players", (n) => {
       if (p === target) {
         for (const key of path) {
           const p = g.players[id].pos + dirs[key as keyof typeof dirs];
-          if (!g.map[p]) act(g, id, "door", p);
+          if (!g.map[p]) act(g, id, "use", p);
           act(g, id, key);
         }
         return;
@@ -19,7 +19,8 @@ test.each([2, 3, 4])("all floors using legal actions for %i players", (n) => {
         const q = p + d;
         if (
           (g.map[q] ||
-            (g.doors.includes(q) && (g.hasKey || !g.locks.includes(q)))) &&
+            (g.doors.includes(q) &&
+              (g.keyHolder === id || !g.locks.includes(q)))) &&
           !paths.has(q) &&
           !g.traps.includes(q)
         )
@@ -32,13 +33,17 @@ test.each([2, 3, 4])("all floors using legal actions for %i players", (n) => {
     expect(g.level).toBe(l);
     walk(0, g.key);
     act(g, 0, "use");
-    expect(g.hasKey).toBe(true);
+    expect(g.keyHolder).toBe(0);
     walk(0, g.pads[0]);
     walk(1, g.pads[1]);
     walk(0, g.cell);
     walk(1, g.cell);
     act(g, 0, "use");
     act(g, 0, "use");
+    const lock = g.locks[0];
+    walk(0, lock + (lock < 8 * W ? W : -W));
+    act(g, 0, "use");
+    expect(g.map[lock]).toBe(1);
     walk(1, g.core);
     act(g, 1, "use");
     for (let i = 0; i < n; i++) walk(i, g.exit);

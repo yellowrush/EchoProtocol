@@ -28,27 +28,26 @@ test("players on two devices share a door and hear both changes", async ({
     await a.waitForTimeout(170);
   }
   for (const k of "dssss") await walk(k);
-  while (x < 6 && !(await a.locator("#door").isVisible())) await walk("d");
-  await expect(a.locator("#door")).toContainText("开门");
+  while (x < 6 && !(await a.locator(".primary").innerText()).includes("开门"))
+    await walk("d");
+  await expect(a.locator(".primary")).toContainText("开门");
   if (process.env.PREVIEW) await b.screenshot({ path: "../work/closed.png" });
   await b.keyboard.press("q");
   await expect(b.locator("[data-key=echo]")).toBeDisabled();
-  await b.keyboard.press("g");
+  await b.keyboard.press("e");
   await expect(b.locator("#signal")).toContainText("开门声");
-  await expect(b.locator("#door")).toContainText("关门");
-  await expect(a.locator("#door")).toContainText("关门");
-  await a.waitForTimeout(1100);
+  await expect(b.locator(".primary")).toContainText("关门");
+  await expect(a.locator(".primary")).toContainText("关门");
+  await a.waitForTimeout(355);
+  if (process.env.PREVIEW) await b.screenshot({ path: "../work/gold.png" });
+  await a.waitForTimeout(750);
   if (process.env.PREVIEW) await b.screenshot({ path: "../work/open.png" });
-  await b.locator("#door").tap();
+  await b.locator(".primary").tap();
   await expect(a.locator("#signal")).toContainText("关门声");
-  await expect(a.locator("#door")).toContainText("开门");
-  await expect(b.locator("#door")).toBeEnabled();
-  const rect = await b.locator("#map").boundingBox();
-  await b.touchscreen.tap(
-    rect!.x + ((x + 0.5) * rect!.width) / 13,
-    rect!.y + (6.5 * rect!.height) / 10,
-  );
-  await expect(a.locator("#door")).toContainText("关门");
+  await expect(a.locator(".primary")).toContainText("开门");
+  await expect(b.locator(".primary")).toBeEnabled();
+  await b.keyboard.press("e");
+  await expect(a.locator(".primary")).toContainText("关门");
   await b.keyboard.press("s");
   await expect(a.locator("#team")).toContainText("P2 (" + x + ",6)");
   expect(errors).toEqual([]);

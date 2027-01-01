@@ -40,11 +40,13 @@ test("relay, interlock and extraction", () => {
   act(g, 0, "use");
   expect(g.phase).toBe("won");
 });
-test("lethal hazard", () => {
+test("pit immobilizes rather than dealing damage", () => {
   const g = create(4, 7),
     a = g.players[0];
   a.hp = 1;
   a.pos = g.traps[0] - 1;
   act(g, 0, "right");
-  expect(g.phase).toBe("lost");
+  expect(g.phase).toBe("playing");
+  expect(a.hp).toBe(1);
+  expect(a.trapped).toBe(true);
 });

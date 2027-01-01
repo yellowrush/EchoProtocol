@@ -92,7 +92,11 @@ server.on("connection", (ws, req) => {
     if (id < 0 || !commands.includes(key)) return;
     if (key === "start") {
       if (id || r.peers.length < 2 || r.game?.phase === "playing") return;
-      r.game = create(r.peers.length, now);
+      const seed =
+        process.env.NODE_ENV === "test" && process.env.ECHO_TEST_SEED
+          ? Number(process.env.ECHO_TEST_SEED)
+          : now;
+      r.game = create(r.peers.length, seed);
       r.end = now + 900000;
     } else {
       if (r.game?.phase !== "playing" || now >= r.end) return;
@@ -105,7 +109,7 @@ server.on("connection", (ws, req) => {
           ping = now + 300;
         }
       } else {
-        if (key === "door" || key === "use" || key === "skill") {
+        if (key === "use" || key === "skill") {
           if (now < useAt) return;
           useAt = now + 180;
         } else {

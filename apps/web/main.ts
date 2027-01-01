@@ -1,6 +1,6 @@
 import {
   paintTile,
-  medkit,
+  battery,
   doorPanel,
   movingPanel,
   keySprite,
@@ -116,11 +116,11 @@ const fittings = new Map<
   { zone: string; kind: string; door: boolean; locked: boolean }
 >();
 let lastSound = 0;
-const doorBtn = el("door") as HTMLButtonElement;
+const useBtn = document.querySelector<HTMLButtonElement>('[data-key="use"]')!;
 const skill = el("ability") as HTMLButtonElement;
 const tips = [
   "夜视 · 直视 6 格，标出双板和电池",
-  "听振 · 蓝环为脚步，红环为巡目，留意红刺",
+  "听振 · 蓝环脚步 · 红环巡目 · 金环门声",
   "电感 · 虚线内红刺可放电清除",
   "灵感 · 5 格内感知巡目，心跳越急距离越近",
 ];
@@ -140,7 +140,9 @@ const base = document.createElement("canvas");
 base.width = canvas.width;
 base.height = canvas.height;
 const ripples = new Map<string, number>();
-function sonar(g: View) {
+
+const moves = new Map<number, { from: number; start: number; sign: number }>();
+function actors(g: View, id: number) {
   base.getContext("2d")!.drawImage(canvas, 0, 0);
   const now = performance.now();
   for (const [k, time] of ripples) if (now - time > 1800) ripples.delete(k);
@@ -148,26 +150,71 @@ function sonar(g: View) {
     const k = [w.id, w.step, w.pos].join("/");
     if (!ripples.has(k)) {
       ripples.set(k, now);
-      tone(
-        w.id < 0 ? 125 : 540,
-        ((w.pos % W) - (g.players[1].pos % W)) / 8,
-        0.024,
-      );
+      if (w.id >= -1)
+        tone(
+          w.id < 0 ? 125 : 540,
+          ((w.pos % W) - (g.players[1].pos % W)) / 8,
+          0.024,
+        );
     }
     return { ...w, time: ripples.get(k)! };
   });
   function draw() {
     c.drawImage(base, 0, 0);
+
     let more = false;
+    g.players.forEach((_, offset) => {
+      const i = (id + 1 + offset) % g.players.length,
+        b = g.players[i];
+      if (b.pos < 0) return;
+      const move = moves.get(i);
+      const t = move ? Math.min(1, (performance.now() - move.start) / 145) : 1;
+      const [tx, ty] = xy(b.pos),
+        [fx, fy] = xy(move?.from ?? b.pos);
+      const x = Math.round(fx + (tx - fx) * t),
+        y = Math.round(fy + (ty - fy) * t);
+      if (t < 1) more = true;
+      const stride = t < 0.15 || t >= 0.9 ? 0 : move!.sign;
+      if (b.trapped) {
+        c.fillStyle = "#130d19";
+        c.fillRect(x, y + 8, 24, 16);
+        c.save();
+        c.beginPath();
+        c.rect(x, y, 24, 18);
+        c.clip();
+      }
+      sprite(
+        c,
+        x + 4,
+        y + (b.trapped ? 9 : stride ? 2 : 3),
+        colors[i],
+        2,
+        b.facing,
+        stride,
+      );
+      if (b.trapped) {
+        c.restore();
+        c.fillStyle = "#ff5848";
+        c.fillRect(x, y + 18, 24, 3);
+        icon(b.pos, "!", "#fff");
+      }
+      c.fillStyle = colors[i];
+      c.fillRect(x + i * 6, y, 5, 3);
+      if (i === id) {
+        c.fillStyle = "#fff";
+        c.fillRect(x + 8, y + 21, 8, 2);
+      }
+    });
+
     for (const w of events) {
       const t = (performance.now() - w.time) / 1150;
       if (t >= 1) continue;
       more = true;
       const [x, y] = xy(w.pos);
-      c.strokeStyle = w.id < 0 ? "#ff665f" : "#6adfff";
+      c.strokeStyle = w.id <= -2 ? "#ffcd59" : w.id < 0 ? "#ff665f" : "#6adfff";
       c.lineWidth = 1.5;
       c.globalAlpha = 1 - t;
-      for (const r of [5, 10]) {
+      for (const r of w.id <= -2 ? [6, 12, 18] : [5, 10]) {
         c.beginPath();
         c.arc(x + 12, y + 12, r + 18 * t, 0, Math.PI * 2);
         c.stroke();
@@ -188,6 +235,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     slides.clear();
     cancelAnimationFrame(slideFrame);
     previous = undefined;
+    moves.clear();
     ripples.clear();
     stop();
     el("status").textContent =
@@ -243,6 +291,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
 
   if (!previous || previous.level !== g.level) {
     slides.clear();
+    moves.clear();
     memory.clear();
     lastSound = 0;
     fittings.clear();
@@ -266,23 +315,18 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       : label;
   }
 
-  if (!g.hasKey) el("task").textContent += " 药房取钥匙。";
+  if (g.keyHolder < 0) el("task").textContent += " 药房取钥匙。";
   focus = me.pos;
-  const door = g.nearbyDoor;
-  doorBtn.hidden = door < 0;
-  if (door >= 0) {
-    const locked = g.locks.includes(door) && !g.hasKey;
-    const blocked =
-      g.players.some((a) => a.pos === door) || g.eye?.pos === door;
-    doorBtn.disabled = locked || blocked || g.busy.includes(door);
-    doorBtn.textContent = locked
-      ? "手术室上锁 · 去药房找钥匙"
-      : blocked
-        ? "门口被占用"
-        : g.map[door]
-          ? "G 关门 · 有声"
-          : "G 开门 · 有声";
-  }
+
+  useBtn.textContent = "E " + g.action;
+  useBtn.disabled =
+    me.trapped ||
+    (["开门", "关门"].includes(g.action) && g.busy.includes(g.nearbyDoor));
+  if (me.trapped)
+    el("task").textContent =
+      "你陷入了地坑！用 Q 呼叫队友，等队友靠近按 E 拉起。";
+  else if (g.players.some((b) => b.trapped))
+    el("task").textContent = "队友陷落！靠近被困队友按 E 拉起。";
   for (const sound of g.sounds)
     if (sound.id > lastSound) {
       lastSound = sound.id;
@@ -296,20 +340,24 @@ function render({ room, id, count, seconds, game: g }: Packet) {
         sound.open ? "听见开门声 · 6 步内可引怪" : "听见关门声 · 6 步内可引怪",
       );
     }
-  if (previous?.level === g.level && g.hasKey && !previous.hasKey) {
+  if (
+    previous?.level === g.level &&
+    g.keyHolder >= 0 &&
+    previous.keyHolder < 0
+  ) {
     tone(940);
-    notice("已取得手术室钥匙 · 全队共享");
+    notice("P" + (g.keyHolder + 1) + " 取得钥匙 · 仅本人能开锁");
   }
 
   el("ward").textContent =
     "✚  第七医院  /  " +
     g.zones[me.pos] +
-    (me.pos === g.key ? " · E 拾取钥匙" : g.hasKey ? " · 持钥匙" : "") +
-    (g.kits.includes(me.pos)
-      ? me.hp === 4
-        ? " · 生命已满"
-        : " · E 急救 +2"
-      : "");
+    (me.pos === g.key
+      ? " · E 拾取钥匙"
+      : g.keyHolder >= 0
+        ? " · 钥匙 P" + (g.keyHolder + 1)
+        : "") +
+    (" · 急救包 ×" + g.meds);
   const danger = g.beam.includes(me.pos);
   const changed = previous?.step !== g.step;
   const d = e ? distance(e.pos, me.pos) : Infinity;
@@ -350,6 +398,35 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     if (id === 2 && g.traps.length > previous.traps.length) tone(610);
     if (a && g.open && !previous.open) tone(880);
   }
+
+  if (previous?.level === g.level) {
+    const lastView = previous;
+    if (g.meds > previous.meds) notice("找到急救包 · 全队共享");
+    else if (me.hp > previous.players[id].hp) notice("治疗完成");
+    else if (
+      previous.action === "搜索" &&
+      g.searched.some((p) => !lastView.searched.includes(p))
+    )
+      notice("柜子是空的");
+    if (!me.trapped && previous.players[id].trapped) notice("已被队友拉起");
+    g.players.forEach((b, i) => {
+      const from = lastView.players[i].pos;
+      if (from === b.pos) return;
+      if (
+        from < 0 ||
+        b.pos < 0 ||
+        distance(from, b.pos) !== 1 ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches
+      )
+        moves.delete(i);
+      else
+        moves.set(i, {
+          start: performance.now(),
+          from,
+          sign: -(moves.get(i)?.sign ?? 1),
+        });
+    });
+  }
   previous = g;
 
   const scan = new Set(g.scan),
@@ -378,7 +455,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     if (doorHere && (v === -1 ? memory.get(p) : v) === 0) {
       const locked = v === -1 ? f?.locked : g.locks.includes(p);
 
-      doorPanel(c, x, y, !!locked && !g.hasKey, v === -1);
+      doorPanel(c, x, y, !!locked && g.keyHolder !== id, v === -1);
       return;
     }
     paintTile(
@@ -393,7 +470,19 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     );
   });
   if (g.key >= 0) keySprite(c, ...(xy(g.key) as [number, number]));
-  for (const p of g.kits) medkit(c, ...(xy(p) as [number, number]));
+  for (const o of g.props)
+    if (o.kind === "cabinet") {
+      const [x, y] = xy(o.pos);
+      if (g.searched.includes(o.pos)) {
+        c.fillStyle = "#0a1520";
+        c.fillRect(x + 4, y + 3, 16, 16);
+      } else {
+        c.fillStyle = "#ffcf70";
+        c.fillRect(x + 16, y, 6, 6);
+        c.fillStyle = "#ffeda7";
+        c.fillRect(x + 18, y - 2, 2, 10);
+      }
+    }
 
   if (a) {
     c.fillStyle = "#00ffa50d";
@@ -439,7 +528,10 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       landmarks.delete(p);
       continue;
     }
-    if (g.map[p] === -1) icon(p, s, "#718499");
+    if (g.map[p] === -1) {
+      if (s === "ϟ") battery(c, ...(xy(p) as [number, number]), "#718499");
+      else icon(p, s, "#718499");
+    }
   }
   for (const [p, s] of [
     [g.exit, "⇧"],
@@ -451,22 +543,9 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   }
   g.traps.forEach((p) => icon(p, "▲", "#ff665f"));
   g.pads.forEach((p) => icon(p, "◎", g.open ? "#497777" : colors[0]));
-  icon(g.cell, "ϟ", "#ffda5b");
+  if (g.cell >= 0) battery(c, ...(xy(g.cell) as [number, number]), "#ffda5b");
   icon(g.core, g.loaded ? "" : "◆", "#d6a6ff");
   icon(g.exit, "⇧", g.loaded ? "#9eff73" : "#577765");
-  g.players.forEach((_, offset) => {
-    const i = (id + 1 + offset) % g.players.length;
-    const b = g.players[i];
-    if (b.pos < 0) return;
-    const [x, y] = xy(b.pos);
-    sprite(c, x + 4, y + 3, colors[i]);
-    c.fillStyle = colors[i];
-    c.fillRect(x + i * 6, y, 5, 3);
-    if (i === id) {
-      c.fillStyle = "#fff";
-      c.fillRect(x + 8, y + 21, 8, 2);
-    }
-  });
 
   if (g.returnPos >= 0) icon(g.returnPos, "×", "#ff7063");
   if (e) {
@@ -509,8 +588,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       last = m.time;
     }
   }
-  if (id === 1) sonar(g);
-  else present();
+  actors(g, id);
   const m = g.marks.at(-1);
   if (performance.now() > noticeUntil)
     el("signal").textContent = m
@@ -535,6 +613,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
           ? " · ? ♥"
           : " (" + (b.pos % W) + "," + Math.floor(b.pos / W) + ") ♥") +
         b.hp +
+        (b.trapped ? " 陷落" : "") +
         (owner === i ? "ϟ" : "") +
         "  ";
       return s;
@@ -548,11 +627,7 @@ screen.onpointerdown = (e) => {
     left +
     Math.floor(((e.clientX - r.left) * cols) / r.width) +
     W * (topRow + Math.floor(((e.clientY - r.top) * rows) / r.height));
-  if (e.button === 0 && previous?.doors.includes(p)) {
-    if (p !== previous.nearbyDoor) return notice("走到门旁的相邻格再开关");
-    press("door");
-    return;
-  }
+
   if (quiet) return notice("信号冷却中");
   if (!targets.includes(p)) return notice("只能标记 3 格内亲眼看见的通路");
   send(e.button === 2 ? "warn" : "mark", p);
@@ -567,16 +642,7 @@ function stop() {
 function press(k: string) {
   if (!active) return;
   stop();
-  if (k === "door") {
-    const p = previous?.nearbyDoor ?? -1;
-    if (p < 0) return notice("请站在门旁，上下左右相邻一格");
-    if (doorBtn.disabled)
-      return notice(
-        previous?.busy.includes(p) ? "门正在复位" : doorBtn.textContent!,
-      );
-    send(k, p);
-    return;
-  }
+
   send(k);
   if (["up", "down", "left", "right"].includes(k)) {
     held = k;
@@ -593,14 +659,14 @@ const keys: Record<string, string> = {
   arrowdown: "down",
   arrowleft: "left",
   arrowright: "right",
-  g: "door",
+
   e: "use",
   q: "echo",
   r: "warn",
   f: "mark",
 };
 window.onkeydown = (e) => {
-  const k = e.code === "KeyG" ? "door" : keys[e.key.toLowerCase()];
+  const k = e.code === "KeyE" ? "use" : keys[e.key.toLowerCase()];
   if (active && k) {
     e.preventDefault();
     if (!e.repeat) press(k);
