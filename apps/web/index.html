@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1"
+    />
+    <title>EchoProtocol · 回声协议</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <b>▥ &nbsp; ECHO<span>PROTOCOL</span></b
+        ><small>● &nbsp; CO-OP &nbsp; / &nbsp; 02–04</small>
+      </header>
+      <section id="home">
+        <canvas id="hero" width="360" height="132"></canvas>
+        <article>
+          <small>EXPEDITION &nbsp; // &nbsp; 01</small>
+          <h1>回声协议</h1>
+          <p>
+            同一座地牢，两种视野。<br />同步踏板，传递电池，带着核心一起撤离。
+          </p>
+          <label>房间代号 &nbsp; / &nbsp; 与队友输入相同的四位字母或数字</label>
+          <div class="row">
+            <input maxlength="4" aria-label="房间代号" /><button id="join">
+              建立 / 加入 &nbsp; →
+            </button>
+          </div>
+          <p id="error"></p>
+        </article>
+      </section>
+      <section id="lobby" hidden>
+        <h2 id="status"></h2>
+        <p id="hint"></p>
+        <button id="start">开始探索</button>
+        <button onclick="location.reload()">离开</button>
+      </section>
+      <section id="play" hidden>
+        <div class="row">
+          <strong id="role"></strong><span id="clock"></span>
+        </div>
+        <p id="task"></p>
+        <canvas width="552" height="408" id="map"></canvas>
+        <div id="team"></div>
+        <div id="signal"></div>
+        <div class="controls">
+          <div class="pad">
+            <i></i><button data-key="up">▲</button><i></i
+            ><button data-key="left">◀</button><button data-key="down">▼</button
+            ><button data-key="right">▶</button>
+          </div>
+          <div class="actions">
+            <button data-key="echo">Q 回声</button
+            ><button data-key="warn">R 警告</button
+            ><button data-key="mark">F 标记</button
+            ><button class="primary" data-key="use">E 交互</button>
+          </div>
+        </div>
+        <p class="help">
+          WASD / 方向键移动 · 点地图标记，右键警告 · 可与队友重叠<br />光谱看踏板与电池，声纳看红刺与核心。信号持续
+          6 秒。
+        </p>
+      </section>
+    </main>
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>

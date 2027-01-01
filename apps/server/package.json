@@ -1,0 +1,5 @@
+{
+  "name": "@echo/server",
+  "private": true,
+  "type": "module"
+}

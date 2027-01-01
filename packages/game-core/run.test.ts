@@ -1,0 +1,36 @@
+import { test, expect } from "vitest";
+import { create, act, W, levels } from "./game.ts";
+import { dirs } from "../protocol/index.ts";
+test.each([2, 3, 4])("all floors using legal actions for %i players", (n) => {
+  const g = create(n, 42);
+  function walk(id: number, target: number) {
+    const start = g.players[id].pos;
+    const paths = new Map<number, string[]>([[start, []]]);
+    for (const [p, path] of paths) {
+      if (p === target) {
+        for (const key of path) act(g, id, key);
+        return;
+      }
+      for (const [k, d] of Object.entries(dirs)) {
+        const q = p + d;
+        if (g.map[q] && !paths.has(q) && !g.traps.includes(q))
+          paths.set(q, [...path, k]);
+      }
+    }
+    throw Error("blocked");
+  }
+  for (let l = 1; l <= levels; l++) {
+    expect(g.level).toBe(l);
+    walk(0, g.pads[0]);
+    walk(1, g.pads[1]);
+    walk(0, g.cell);
+    walk(1, g.cell);
+    act(g, 0, "use");
+    act(g, 0, "use");
+    walk(1, g.core);
+    act(g, 1, "use");
+    for (let i = 0; i < n; i++) walk(i, g.exit);
+    act(g, 0, "use", undefined, l);
+  }
+  expect(g.phase).toBe("won");
+});

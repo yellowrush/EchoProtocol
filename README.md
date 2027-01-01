@@ -1,0 +1,25 @@
+# EchoProtocol · 回声协议
+
+2–4 人同房的像素地牢合作游戏。需要 Node.js 24、pnpm 10.12.4。仓库根目录执行
+
+```sh
+corepack pnpm install --frozen-lockfile
+corepack pnpm build
+corepack pnpm start
+```
+
+打开 http://localhost:3000 ，两台设备在同一局域网可使用主机局域网 IP。输入相同四位代号，P1 开局。默认 PORT=3000。修改前端后重新 build。
+
+- WASD 或方向键移动，E 交互。手机按住方向键，点交互按钮。
+- Q 发回声，R 警告，F 标记脚下。点地图标记远处，右键警告。
+- 光谱标出两个 ◎，两人各踩一个。光谱在 ϟ 按 E，靠近声纳再按 E。声纳在 ◆ 按 E。全员重叠到 ⇧，任一人按 E。详见 [GDD](docs/GDD.md)。
+
+```sh
+corepack pnpm test
+corepack pnpm exec playwright install chromium --only-shell
+corepack pnpm e2e
+```
+
+E2E 需要已构建页面和空闲端口 3198。测试范围与限制见 [清单](docs/MVP.md)。[架构](docs/architecture.md) · [协议](docs/protocol.md) · [美术](docs/art.md) · [声音](docs/audio.md) · [微信](docs/wechat.md) · [计划](docs/plan.md)
+
+MIT，见 LICENSE。
