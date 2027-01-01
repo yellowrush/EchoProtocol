@@ -34,7 +34,12 @@ export function visible(
   return true;
 }
 // Each reachable tile points back towards the sound source.
-export function flood(map: number[], from: number, range: number) {
+export function flood(
+  map: number[],
+  from: number,
+  range: number,
+  terminals?: readonly number[],
+) {
   const parent = new Map([[from, from]]);
   let front = [from];
   for (let i = 0; i < range; i++) {
@@ -42,9 +47,9 @@ export function flood(map: number[], from: number, range: number) {
     for (const p of front)
       for (const d of Object.values(dirs)) {
         const q = p + d;
-        if (map[q] && !parent.has(q)) {
+        if (!parent.has(q) && (map[q] || terminals?.includes(q))) {
           parent.set(q, p);
-          next.push(q);
+          if (map[q]) next.push(q);
         }
       }
     front = next;

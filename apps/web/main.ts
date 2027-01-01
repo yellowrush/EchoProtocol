@@ -2,6 +2,7 @@ import {
   paintTile,
   medkit,
   doorPanel,
+  movingPanel,
   keySprite,
 } from "../../packages/assets/hospital.ts";
 import "./style.css";
@@ -65,6 +66,8 @@ let overview = false,
   cols = 13,
   rows = 10,
   focus = 0;
+const slides = new Map<number, { start: number; open: boolean }>();
+let slideFrame = 0;
 function present() {
   cols = overview ? W : 13;
   rows = overview ? 17 : 10;
@@ -81,6 +84,27 @@ function present() {
     screen.width,
     screen.height,
   );
+  cancelAnimationFrame(slideFrame);
+  if (!slides.size) return;
+  screenCtx.save();
+  screenCtx.scale(screen.width / (cols * 24), screen.height / (rows * 24));
+  screenCtx.translate(-left * 24, -topRow * 24);
+  for (const [p, slide] of slides) {
+    const t = Math.min(1, (performance.now() - slide.start) / 240);
+    if (
+      t >= 1 ||
+      !previous?.doors.includes(p) ||
+      previous.players.some((a) => a.pos === p)
+    ) {
+      slides.delete(p);
+      continue;
+    }
+    const k = t * t * (3 - 2 * t);
+    if (!slide.open) paintTile(screenCtx, p, false, "", "", true, false, false);
+    movingPanel(screenCtx, p, slide.open ? k : 1 - k);
+  }
+  screenCtx.restore();
+  if (slides.size) slideFrame = requestAnimationFrame(present);
 }
 el("zoom").onclick = () => {
   overview = !overview;
@@ -161,6 +185,8 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   el("lobby").hidden = active;
   el("play").hidden = !active;
   if (!g || !active) {
+    slides.clear();
+    cancelAnimationFrame(slideFrame);
     previous = undefined;
     ripples.clear();
     stop();
@@ -216,6 +242,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     e = g.eye;
 
   if (!previous || previous.level !== g.level) {
+    slides.clear();
     memory.clear();
     lastSound = 0;
     fittings.clear();
@@ -241,9 +268,9 @@ function render({ room, id, count, seconds, game: g }: Packet) {
 
   if (!g.hasKey) el("task").textContent += " 药房取钥匙。";
   focus = me.pos;
-  const door = g.doors.find((p) => distance(me.pos, p) === 1);
-  doorBtn.hidden = door === undefined;
-  if (door !== undefined) {
+  const door = g.nearbyDoor;
+  doorBtn.hidden = door < 0;
+  if (door >= 0) {
     const locked = g.locks.includes(door) && !g.hasKey;
     const blocked =
       g.players.some((a) => a.pos === door) || g.eye?.pos === door;
@@ -259,6 +286,11 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   for (const sound of g.sounds)
     if (sound.id > lastSound) {
       lastSound = sound.id;
+      if (
+        g.doors.includes(sound.pos) &&
+        !matchMedia("(prefers-reduced-motion: reduce)").matches
+      )
+        slides.set(sound.pos, { start: performance.now(), open: sound.open });
       doorSound(sound.open, ((sound.pos % W) - (me.pos % W)) / 6);
       notice(
         sound.open ? "听见开门声 · 6 步内可引怪" : "听见关门声 · 6 步内可引怪",
@@ -342,8 +374,11 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       });
     }
     const f = fittings.get(p);
-    if (f?.door && memory.get(p) === 0) {
-      doorPanel(c, x, y, f.locked && !g.hasKey, v === -1);
+    const doorHere = v === -1 ? !!f?.door : g.doors.includes(p);
+    if (doorHere && (v === -1 ? memory.get(p) : v) === 0) {
+      const locked = v === -1 ? f?.locked : g.locks.includes(p);
+
+      doorPanel(c, x, y, !!locked && !g.hasKey, v === -1);
       return;
     }
     paintTile(
@@ -352,7 +387,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       (v === -1 ? memory.get(p) : v) === 0,
       f?.zone || "",
       f?.kind || "",
-      !!f?.door,
+      doorHere,
       v === -1,
       scan.has(p),
     );
@@ -513,6 +548,11 @@ screen.onpointerdown = (e) => {
     left +
     Math.floor(((e.clientX - r.left) * cols) / r.width) +
     W * (topRow + Math.floor(((e.clientY - r.top) * rows) / r.height));
+  if (e.button === 0 && previous?.doors.includes(p)) {
+    if (p !== previous.nearbyDoor) return notice("走到门旁的相邻格再开关");
+    press("door");
+    return;
+  }
   if (quiet) return notice("信号冷却中");
   if (!targets.includes(p)) return notice("只能标记 3 格内亲眼看见的通路");
   send(e.button === 2 ? "warn" : "mark", p);
@@ -527,6 +567,16 @@ function stop() {
 function press(k: string) {
   if (!active) return;
   stop();
+  if (k === "door") {
+    const p = previous?.nearbyDoor ?? -1;
+    if (p < 0) return notice("请站在门旁，上下左右相邻一格");
+    if (doorBtn.disabled)
+      return notice(
+        previous?.busy.includes(p) ? "门正在复位" : doorBtn.textContent!,
+      );
+    send(k, p);
+    return;
+  }
   send(k);
   if (["up", "down", "left", "right"].includes(k)) {
     held = k;
@@ -550,7 +600,7 @@ const keys: Record<string, string> = {
   f: "mark",
 };
 window.onkeydown = (e) => {
-  const k = keys[e.key.toLowerCase()];
+  const k = e.code === "KeyG" ? "door" : keys[e.key.toLowerCase()];
   if (active && k) {
     e.preventDefault();
     if (!e.repeat) press(k);

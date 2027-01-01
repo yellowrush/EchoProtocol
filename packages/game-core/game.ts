@@ -66,13 +66,14 @@ function investigate(g: Game, paths: Map<number, number>, source: number) {
     if (g.map[p]) g.lure.push(p);
   }
 }
+function adjacentDoor(g: Game, id: number) {
+  return g.doors.find((d) => distance(d, g.players[id].pos) === 1) ?? -1;
+}
 function toggleDoor(g: Game, id: number, target?: number) {
-  const me = g.players[id];
-  const p = g.doors.find(
-    (d) => distance(d, me.pos) === 1 && (target === undefined || target === d),
-  );
+  const p = adjacentDoor(g, id);
+  if (target !== undefined && target !== p) return;
   if (
-    p === undefined ||
+    p < 0 ||
     g.step < (g.doorReady[p] ?? 0) ||
     (g.locks.includes(p) && !g.hasKey)
   )
@@ -160,7 +161,16 @@ export function view(g: Game, id: number) {
     }
   });
   const scan = new Set(me.scan);
-  const sensed = (p: number) => sees(p) || scan.has(p);
+  const nearbyDoor = adjacentDoor(g, id);
+  // Reveal the threshold at the edge of sight without exposing the room.
+  const doors = g.doors.filter(
+    (p) =>
+      p === nearbyDoor ||
+      sees(p) ||
+      scan.has(p) ||
+      Object.values(dirs).some((d) => g.map[p + d] && sees(p + d)),
+  );
+  const sensed = (p: number) => sees(p) || scan.has(p) || doors.includes(p);
   const hear = id === 1 ? flood(g.map, me.pos, 7) : null;
   const localEye =
     sees(g.eye.pos) || (id === 3 && distance(me.pos, g.eye.pos) <= 5);
@@ -171,9 +181,10 @@ export function view(g: Game, id: number) {
     zones: g.zones.map((z, p) => (sees(p) ? z : "")),
     props: g.props.filter((o) => sees(o.pos)),
     kits: g.kits.filter(sees),
-    doors: g.doors.filter(sees),
-    busy: g.doors.filter((p) => sees(p) && g.step < (doorReady[p] ?? 0)),
-    locks: g.locks.filter(sees),
+    doors,
+    nearbyDoor,
+    busy: doors.filter((p) => g.step < (doorReady[p] ?? 0)),
+    locks: g.locks.filter((p) => doors.includes(p)),
     key: sees(g.key) ? g.key : -1,
     sounds: sounds
       .filter((s) => s.listeners.includes(id))
@@ -244,7 +255,12 @@ export function act(
     let pos = a.pos;
     if (key === "echo") {
       if (a.echo) return;
-      const paths = flood(g.map, a.pos, id === 1 ? 10 : 7);
+      const paths = flood(
+        g.map,
+        a.pos,
+        id === 1 ? 10 : 7,
+        id === 1 ? g.doors : undefined,
+      );
       a.echo = 24;
       a.scan = [...paths.keys()];
       a.returnPos = paths.has(g.eye.pos) ? g.eye.pos : -1;

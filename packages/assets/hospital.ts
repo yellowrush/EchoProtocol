@@ -65,11 +65,16 @@ export function paintTile(
       box(0, 7, 9, 1, "#dfac53");
     }
     if (door) {
-      box(0, 4, 12, 4, black);
-      for (let i = 0; i < 12; i += 4) {
-        box(i, 6, 2, 2, gold);
-        box(i + 1, 4, 2, 2, gold);
+      orient(c, p);
+      for (const i of [-12, 8]) {
+        c.fillStyle = black;
+        c.fillRect(i, -12, 4, 24);
+        c.fillStyle = steel;
+        c.fillRect(i + 1, -11, 2, 22);
+        c.fillStyle = mint;
+        c.fillRect(i, -5, 4, 10);
       }
+      c.restore();
     }
   }
   if (kind) box(1, 8, 10, 4, "#00000080");
@@ -155,6 +160,27 @@ export function medkit(c: CanvasRenderingContext2D, x: number, y: number) {
   c.fillRect(x + 6, y + 11, 12, 3);
 }
 
+function orient(c: CanvasRenderingContext2D, p: number) {
+  c.save();
+  c.translate((p % 23) * 24 + 12, Math.floor(p / 23) * 24 + 12);
+  if (![6, 10].includes(Math.floor(p / 23))) c.rotate(Math.PI / 2);
+}
+export function movingPanel(
+  c: CanvasRenderingContext2D,
+  p: number,
+  fraction: number,
+) {
+  orient(c, p);
+  for (const sign of [-1, 1]) {
+    c.save();
+    c.beginPath();
+    c.rect(sign < 0 ? -12 : 0, -12, 12, 24);
+    c.clip();
+    doorPanel(c, -12 + Math.round(fraction * 12) * sign, -12, false, false);
+    c.restore();
+  }
+  c.restore();
+}
 export function doorPanel(
   c: CanvasRenderingContext2D,
   x: number,
