@@ -62,3 +62,68 @@ test.each([5, 6, 7])("hearing at %i steps and shut door stops pursuit", (n) => {
   expect(g.map[p]).toBe(0);
   expect(view(g, 0).map[p + 1]).toBe(-1);
 });
+test("sonar sees a threshold at the edge of light without seeing past it", () => {
+  const g = create(2, 4),
+    p = g.doors[0];
+  g.players[1].pos = p - 4 * W;
+  for (let i = 1; i <= 4; i++) g.map[p - i * W] = 1;
+  const s = view(g, 1);
+  expect(s.doors).toContain(p);
+  expect(s.map[p]).toBe(0);
+  expect(s.map[p + W]).toBe(-1);
+});
+test("sonar echo retains door identity when the other player closes it", () => {
+  const g = create(2, 4),
+    p = g.doors[0];
+  g.players[0].pos = p - W;
+  g.players[1].pos = p - 5 * W;
+  for (let i = 1; i <= 5; i++) g.map[p - i * W] = 1;
+  act(g, 0, "door", p);
+  act(g, 1, "echo");
+  expect(view(g, 1).scan).toContain(p);
+  tick(g);
+  tick(g);
+  act(g, 0, "door", p);
+  const s = view(g, 1);
+  expect(s.map[p]).toBe(0);
+  expect(s.doors).toContain(p);
+});
+test("P2 can operate every ordinary and unlocked door from both sides", () => {
+  for (let seed = 1; seed <= 25; seed++) {
+    const g = create(2, seed);
+    g.hasKey = true;
+    g.eye.blind = 999;
+    for (const p of g.doors) {
+      const axis = [6, 10].includes(Math.floor(p / W)) ? W : 1;
+      for (const d of [axis, -axis]) {
+        g.players[1].pos = p + d;
+        expect(view(g, 1).doors).toContain(p);
+        act(g, 1, "door");
+        expect(g.map[p]).toBe(1);
+        tick(g);
+        tick(g);
+        act(g, 1, "door");
+        expect(g.map[p]).toBe(0);
+        tick(g);
+        tick(g);
+      }
+    }
+  }
+});
+test("sonar Q identifies a closed terminal without seeing or acting through it", () => {
+  const g = create(2, 4),
+    p = g.doors[0];
+  g.players[1].pos = p - 5 * W;
+  for (let i = 1; i <= 5; i++) g.map[p - i * W] = 1;
+  expect(view(g, 1).doors).not.toContain(p);
+  act(g, 1, "echo");
+  const s = view(g, 1);
+  expect(s.doors).toContain(p);
+  expect(s.temporary).toContain(p);
+  expect(s.map[p + W]).toBe(-1);
+  expect(s.nearbyDoor).toBe(-1);
+  act(g, 1, "door", p);
+  expect(g.map[p]).toBe(0);
+  for (let i = 0; i < 6; i++) tick(g);
+  expect(view(g, 1).doors).not.toContain(p);
+});
