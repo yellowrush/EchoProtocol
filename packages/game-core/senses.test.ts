@@ -33,6 +33,8 @@ test("walls break sight, sustained gaze hurts and spirit blinds", () => {
   expect(g.players[0].hp).toBe(3);
   act(g, 3, "skill");
   expect(view(g, 0).beam).toEqual([]);
+  expect(view(g, 3).eye).toBeNull();
+  g.players[3].pos = p + 3;
   expect(view(g, 3).eye).toBeTruthy();
   expect(view(g, 2).eye).toBeNull();
 });
@@ -59,6 +61,7 @@ test("patrol makes short-lived sound and the wall breaks a lock", () => {
   g.players[0].pos = W + 1;
   tick(g);
   expect(g.players[0].gaze).toBe(0);
+  g.players[1].pos = g.eye.pos;
   expect(view(g, 1).waves.some((w) => w.id === -1)).toBe(true);
   act(g, 1, "skill");
   expect(g.eye.blind).toBe(0);

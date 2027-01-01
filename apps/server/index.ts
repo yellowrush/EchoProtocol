@@ -71,6 +71,7 @@ server.on("connection", (ws, req) => {
   let next = 0,
     useAt = 0,
     ping = 0,
+    echoAt = 0,
     alive = true;
   ws.on("pong", () => (alive = true));
   const heartbeat = setInterval(() => {
@@ -96,8 +97,13 @@ server.on("connection", (ws, req) => {
     } else {
       if (r.game?.phase !== "playing" || now >= r.end) return;
       if (signals.includes(key)) {
-        if (now < ping) return;
-        ping = now + 300;
+        if (key === "echo") {
+          if (now < echoAt) return;
+          echoAt = now + 300;
+        } else {
+          if (now < ping) return;
+          ping = now + 300;
+        }
       } else {
         if (key === "use" || key === "skill") {
           if (now < useAt) return;

@@ -1,3 +1,5 @@
+import { distance, visible, flood } from "./perception.ts";
+export { distance } from "./perception.ts";
 import { dirs, signals } from "../protocol/index.ts";
 export const W = 23,
   H = 17,
@@ -59,6 +61,7 @@ export function create(n: number, seed: number, level = 1) {
       blind: 0,
     },
     step: 0,
+    lure: [] as number[],
     waves: [] as { pos: number; id: number; step: number }[],
     map,
     traps,
@@ -74,6 +77,10 @@ export function create(n: number, seed: number, level = 1) {
       hp: 4,
       gaze: 0,
       cool: 0,
+      ping: 0,
+      echo: 0,
+      scan: [] as number[],
+      returnPos: -1,
     })),
     phase: "playing" as "playing" | "won" | "lost",
     reason: "",
@@ -83,9 +90,6 @@ export function create(n: number, seed: number, level = 1) {
 type Game = ReturnType<typeof create>;
 
 export const roles = ["光谱", "声纳", "工程师", "灵媒"];
-export function distance(a: number, b: number) {
-  return Math.hypot((a % W) - (b % W), Math.floor(a / W) - Math.floor(b / W));
-}
 function ripple(g: Game, id: number, pos: number) {
   g.waves.push({ id, pos, step: g.step });
 }
@@ -106,6 +110,11 @@ export function tick(g: Game) {
   let locked = false;
   for (const a of g.players) {
     if (a.cool) a.cool--;
+    if (a.ping) a.ping--;
+    if (a.echo && --a.echo <= 18) {
+      a.scan = [];
+      a.returnPos = -1;
+    }
     if (!ray.includes(a.pos)) {
       a.gaze = 0;
       continue;
@@ -133,23 +142,49 @@ export function tick(g: Game) {
   const forward = options.filter((d) => d !== -e.dir);
   const choices = forward.length ? forward : options;
   if (!choices.length) return;
-  e.dir = choices[(Math.floor(g.step / 2) + e.pos) % choices.length];
+  if (g.lure.length) e.dir = g.lure.shift()! - e.pos;
+  else e.dir = choices[(Math.floor(g.step / 2) + e.pos) % choices.length];
   e.pos += e.dir;
   ripple(g, -1, e.pos);
 }
+
 export function view(g: Game, id: number) {
-  const near = (p: number) => distance(g.players[id].pos, p) <= 4;
-  const beam = sight(g).filter((p) => id === 0 || near(p));
+  const me = g.players[id];
+  const sees = (p: number) => visible(g.map, me.pos, p, id === 0 ? 6 : 3);
+  const scan = new Set(me.scan);
+  const sensed = (p: number) => sees(p) || scan.has(p);
+  const hear = id === 1 ? flood(g.map, me.pos, 7) : null;
+  const localEye =
+    sees(g.eye.pos) || (id === 3 && distance(me.pos, g.eye.pos) <= 5);
+  const { lure, ...state } = g;
   return {
-    ...g,
+    ...state,
     role: roles[id],
-    beam,
-    eye: id === 0 || id === 3 || near(g.eye.pos) ? g.eye : null,
-    waves: id === 1 ? g.waves : [],
-    traps: id === 1 ? g.traps : id === 2 ? g.traps.filter(near) : [],
-    pads: id === 0 ? g.pads : [],
-    cell: id === 0 ? g.cell : -1,
-    core: id === 1 ? g.core : -1,
+    targets: g.map.flatMap((v, p) =>
+      v && distance(me.pos, p) <= 3 && sees(p) ? [p] : [],
+    ),
+    map: g.map.map((v, p) => (sensed(p) ? v : -1)),
+    players: g.players.map(({ scan, returnPos, ...a }, i) => ({
+      ...a,
+      pos: i === id || sees(a.pos) ? a.pos : -1,
+    })),
+    scan: me.scan,
+    temporary: me.scan.filter((p) => !sees(p)),
+    returnPos: me.returnPos,
+    blind: g.eye.blind,
+    beam: sight(g).filter(sees),
+    eye: localEye ? g.eye : null,
+    waves: hear ? g.waves.filter((w) => hear.has(w.pos)) : [],
+    traps:
+      id === 1
+        ? g.traps.filter(sensed)
+        : id === 2
+          ? g.traps.filter((p) => distance(p, me.pos) <= 4)
+          : [],
+    pads: id === 0 ? g.pads.filter(sensed) : [],
+    cell: id === 0 && sensed(g.cell) ? g.cell : -1,
+    core: id === 1 && sensed(g.core) ? g.core : -1,
+    exit: sensed(g.exit) ? g.exit : -1,
   };
 }
 export type View = ReturnType<typeof view>;
@@ -185,18 +220,42 @@ export function act(
       for (const b of g.players) b.gaze = 0;
     }
   }
+
   if (signals.includes(key)) {
-    const pos =
-      key !== "echo" &&
-      typeof target === "number" &&
-      Number.isInteger(target) &&
-      g.map[target]
-        ? target
-        : a.pos;
-    g.marks = [
-      ...g.marks.filter((m) => now - m.time < 6000),
-      { id, pos, kind: key, time: now },
-    ].slice(-12);
+    let pos = a.pos;
+    if (key === "echo") {
+      if (a.echo) return;
+      const paths = flood(g.map, a.pos, id === 1 ? 10 : 7);
+      a.echo = 24;
+      a.scan = [...paths.keys()];
+      a.returnPos = paths.has(g.eye.pos) ? g.eye.pos : -1;
+      if (a.returnPos >= 0) {
+        g.lure = [];
+        let p = g.eye.pos;
+        while (p !== a.pos) {
+          p = paths.get(p)!;
+          g.lure.push(p);
+        }
+      }
+    } else {
+      if (a.ping) return;
+      if (target !== undefined) {
+        if (
+          !Number.isInteger(target) ||
+          !g.map[target] ||
+          !visible(g.map, a.pos, target, 3)
+        )
+          return;
+        pos = target;
+      }
+      a.ping = 6;
+    }
+    g.marks = g.marks.filter(
+      (m) =>
+        now - m.time < 6000 &&
+        (m.id !== id || (m.kind === "echo") !== (key === "echo")),
+    );
+    g.marks.push({ id, pos, kind: key, time: now });
   }
   if (g.pads.every((p) => g.players.some((b) => b.pos === p))) g.open = true;
   if (key !== "use") return;
