@@ -49,11 +49,21 @@ function icon(p: number, s: string, color: string) {
 
 const skill = el("ability") as HTMLButtonElement;
 const tips = [
-  "夜视 · 全图可见，标出双板和电池",
+  "夜视 · 直视 6 格，标出双板和电池",
   "听振 · 蓝环为脚步，红环为巡目，留意红刺",
   "电感 · 虚线内红刺可放电清除",
-  "灵感 · 隔墙感知巡目，心跳越急距离越近",
+  "灵感 · 5 格内感知巡目，心跳越急距离越近",
 ];
+
+const memory = new Map<number, number>();
+const landmarks = new Map<number, string>();
+let targets: number[] = [],
+  quiet = false,
+  noticeUntil = 0;
+function notice(msg: string) {
+  el("signal").textContent = msg;
+  noticeUntil = performance.now() + 1050;
+}
 let previous: View | undefined,
   animation = 0;
 const base = document.createElement("canvas");
@@ -157,12 +167,38 @@ function render({ room, id, count, seconds, game: g }: Packet) {
 
   const me = g.players[id],
     e = g.eye;
+
+  if (!previous || previous.level !== g.level) {
+    memory.clear();
+    landmarks.clear();
+    ripples.clear();
+    noticeUntil = 0;
+  }
+  targets = g.targets;
+  quiet = !!me.ping;
+  for (const [key, label, delay] of [
+    ["echo", "Q 回声", me.echo],
+    ["mark", "F 标记", me.ping],
+    ["warn", "R 警告", me.ping],
+  ] as const) {
+    const btn = document.querySelector<HTMLButtonElement>(
+      '[data-key="' + key + '"]',
+    )!;
+    btn.disabled = !!delay;
+    btn.textContent = delay
+      ? label[0] + " " + Math.ceil(delay / 2) + "s"
+      : label;
+  }
   const danger = g.beam.includes(me.pos);
   const changed = previous?.step !== g.step;
   const d = e ? distance(e.pos, me.pos) : Infinity;
   const text = danger ? "⚠ 被注视！立即离开红线 " + me.gaze + "/3" : tips[id];
   el("sense").textContent =
-    text + (e?.blind ? " · 巡目闭眼 " + Math.ceil(e.blind / 2) + "s" : "");
+    (g.scan.length && !danger
+      ? g.returnPos >= 0
+        ? "⚠ 红叉是残影，巡目已听见！离开发声处"
+        : "回声探路 · 蓝色通道内无巡目回波"
+      : text) + (g.blind ? " · 巡目闭眼 " + Math.ceil(g.blind / 2) + "s" : "");
   canvas.classList.toggle("danger", danger);
   skill.hidden = id < 2;
   skill.disabled = !!me.cool;
@@ -194,9 +230,24 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     if (a && g.open && !previous.open) tone(880);
   }
   previous = g;
+
+  const scan = new Set(g.scan),
+    temporary = new Set(g.temporary);
   g.map.forEach((v, p) => {
     const [x, y] = xy(p);
-    c.fillStyle = v ? "#0c1622" : "#18283c";
+
+    if (v === -1) {
+      c.fillStyle =
+        memory.get(p) === 1 ? "#10202d" : memory.has(p) ? "#203141" : "#040911";
+      c.fillRect(x, y, 24, 24);
+      if (!memory.has(p)) {
+        c.fillStyle = "#101a27";
+        c.fillRect(x + 11, y + 11, 2, 2);
+      }
+      return;
+    }
+    if (!temporary.has(p)) memory.set(p, v);
+    c.fillStyle = scan.has(p) ? "#12546d" : v ? "#182838" : "#18283c";
     c.fillRect(x, y, 24, 24);
     if (!v) {
       c.fillStyle = "#2b4257";
@@ -210,7 +261,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   });
 
   if (a) {
-    c.fillStyle = "#00ffa51a";
+    c.fillStyle = "#00ffa50d";
     c.fillRect(0, 0, canvas.width, canvas.height);
   } else {
     const [x, y] = xy(me.pos);
@@ -223,7 +274,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       130,
     );
     light.addColorStop(0, "#00081400");
-    light.addColorStop(1, "#010615bd");
+    light.addColorStop(1, "#01061560");
     c.fillStyle = light;
     c.fillRect(0, 0, canvas.width, canvas.height);
     if (id === 2) {
@@ -244,6 +295,25 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     c.fillStyle = "#ff604e";
     c.fillRect(x, y + 21, 24, 2);
   }
+
+  for (const [p, s] of landmarks) {
+    if (
+      (s === "ϟ" && (g.owner !== -1 || g.loaded)) ||
+      (s === "◆" && g.loaded)
+    ) {
+      landmarks.delete(p);
+      continue;
+    }
+    if (g.map[p] === -1) icon(p, s, "#718499");
+  }
+  for (const [p, s] of [
+    [g.exit, "⇧"],
+    [g.cell, "ϟ"],
+    [g.core, "◆"],
+    ...g.pads.map((p) => [p, "◎"] as const),
+  ] as const) {
+    if (p >= 0 && !temporary.has(p)) landmarks.set(p, s);
+  }
   g.traps.forEach((p) => icon(p, "▲", "#ff665f"));
   g.pads.forEach((p) => icon(p, "◎", g.open ? "#497777" : colors[0]));
   icon(g.cell, "ϟ", "#ffda5b");
@@ -252,6 +322,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   g.players.forEach((_, offset) => {
     const i = (id + 1 + offset) % g.players.length;
     const b = g.players[i];
+    if (b.pos < 0) return;
     const [x, y] = xy(b.pos);
     sprite(c, x + 4, y + 3, colors[i]);
     c.fillStyle = colors[i];
@@ -262,6 +333,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     }
   });
 
+  if (g.returnPos >= 0) icon(g.returnPos, "×", "#ff7063");
   if (e) {
     const [x, y] = xy(e.pos);
     c.save();
@@ -304,17 +376,18 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   }
   if (id === 1) sonar(g);
   const m = g.marks.at(-1);
-  el("signal").textContent = m
-    ? "P" +
-      (m.id + 1) +
-      " · " +
-      (m.kind === "warn" ? "警告" : m.kind === "mark" ? "标记" : "回声") +
-      " (" +
-      (m.pos % W) +
-      "," +
-      Math.floor(m.pos / W) +
-      ")"
-    : "";
+  if (performance.now() > noticeUntil)
+    el("signal").textContent = m
+      ? "P" +
+        (m.id + 1) +
+        " · " +
+        (m.kind === "warn" ? "警告" : m.kind === "mark" ? "标记" : "回声") +
+        " (" +
+        (m.pos % W) +
+        "," +
+        Math.floor(m.pos / W) +
+        ")"
+      : "";
   el("team").replaceChildren(
     ...g.players.map((b, i) => {
       const s = document.createElement("span");
@@ -322,11 +395,9 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       s.textContent =
         "P" +
         (i + 1) +
-        " (" +
-        (b.pos % W) +
-        "," +
-        Math.floor(b.pos / W) +
-        ") ♥" +
+        (b.pos < 0
+          ? " · ? ♥"
+          : " (" + (b.pos % W) + "," + Math.floor(b.pos / W) + ") ♥") +
         b.hp +
         (owner === i ? "ϟ" : "") +
         "  ";
@@ -336,11 +407,13 @@ function render({ room, id, count, seconds, game: g }: Packet) {
 }
 canvas.onpointerdown = (e) => {
   const r = canvas.getBoundingClientRect();
-  send(
-    e.button === 2 ? "warn" : "mark",
+
+  const p =
     Math.floor(((e.clientX - r.left) * W) / r.width) +
-      W * Math.floor(((e.clientY - r.top) * 17) / r.height),
-  );
+    W * Math.floor(((e.clientY - r.top) * 17) / r.height);
+  if (quiet) return notice("信号冷却中");
+  if (!targets.includes(p)) return notice("只能标记 3 格内亲眼看见的通路");
+  send(e.button === 2 ? "warn" : "mark", p);
 };
 canvas.oncontextmenu = (e) => e.preventDefault();
 let timer = 0,

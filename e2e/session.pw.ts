@@ -16,6 +16,15 @@ test("two isolated clients", async ({ browser }) => {
   await expect(b.locator("#role")).toContainText("声纳");
   await b.locator("[data-key=warn]").tap();
   await expect(a.locator("#signal")).toContainText("警告");
+  await expect(b.locator("[data-key=mark]")).toBeDisabled();
+  await a.locator("#map").click({ position: { x: 300, y: 210 } });
+  await expect(a.locator("#signal")).toContainText("只能标记");
+  if (process.env.PREVIEW) await a.screenshot({ path: "../work/fog.png" });
+  await a.keyboard.press("q");
+  await expect(a.locator("[data-key=echo]")).toBeDisabled();
+  await expect(a.locator("#sense")).toContainText("回声探路");
+  await expect(b.locator("#signal")).toContainText("回声");
+  if (process.env.PREVIEW) await a.screenshot({ path: "../work/echo.png" });
   await a.keyboard.press("d");
   await a.waitForTimeout(200);
   await a.keyboard.press("s");
