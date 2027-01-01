@@ -10,3 +10,5 @@ skill 使用独立职业能力，与 use 共用 180ms 输入间隔。每 500ms �
 map 未知格为 -1，视野外队友 pos 与出口为 -1。targets 是可点格，scan 为当前回声路径，temporary 是其中不可直视的格，不写入记忆。returnPos 为发声瞬间的巡目位置或 -1。服务端不发送追踪路径。
 
 zones 为按格裁剪的科室名，未知位置为空字符串。props、kits、doors 仅发直视内容，毗邻可见地面的墙砖只补绘墙体。急救包沿用 use，由服务器结算。
+
+门操作发送 {"key":"door"}，可附相邻门格 pos。与 use 共用 180ms 限流，服务器验证邻接、通行权、占用和门冷却。doors 为直视门位置，map 值 0 关闭、1 开启。locks 为直视钥匙门，busy 为冷却中的可见门。key 为可见钥匙格或 -1，hasKey 为本层共享权限。sounds 仅发送到事件发生时听见的客户端，包含 id、pos、open、step，按楼层及 id 去重。

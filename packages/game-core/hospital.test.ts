@@ -7,7 +7,9 @@ test("wards, supplies and objectives have safe routes", () => {
     const g = create(4, i);
     layouts.add(g.map.join(""));
     const safe = flood(
-      g.map.map((v, p) => (g.traps.includes(p) ? 0 : v)),
+      g.map.map((v, p) =>
+        g.traps.includes(p) ? 0 : g.doors.includes(p) ? 1 : v,
+      ),
       W + 1,
       g.map.length,
     );

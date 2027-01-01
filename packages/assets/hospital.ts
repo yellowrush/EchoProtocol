@@ -154,3 +154,51 @@ export function medkit(c: CanvasRenderingContext2D, x: number, y: number) {
   c.fillRect(x + 10, y + 7, 4, 11);
   c.fillRect(x + 6, y + 11, 12, 3);
 }
+
+export function doorPanel(
+  c: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  locked: boolean,
+  dim: boolean,
+) {
+  c.save();
+  c.translate(x, y);
+  c.fillStyle = "#070e19";
+  c.fillRect(0, 0, 24, 24);
+  c.fillStyle = locked ? "#ec7355" : "#6cc8d1";
+  c.fillRect(1, 1, 22, 22);
+  c.fillStyle = locked ? "#692d33" : "#254756";
+  c.fillRect(3, 3, 18, 20);
+  c.fillStyle = "#0b1723";
+  c.fillRect(5, 4, 14, 6);
+  c.fillStyle = locked ? "#ffb052" : "#8de0da";
+  c.fillRect(6, 5, 12, 3);
+  c.fillStyle = "#ffc866";
+  if (locked) {
+    c.fillRect(9, 10, 6, 5);
+    c.fillStyle = "#692d33";
+    c.fillRect(11, 12, 2, 3);
+    c.fillStyle = "#ffc866";
+    c.fillRect(7, 14, 10, 6);
+    c.fillStyle = "#321726";
+    c.fillRect(11, 15, 2, 4);
+  } else {
+    c.fillRect(14, 14, 6, 2);
+    c.fillRect(18, 15, 2, 3);
+  }
+  if (dim) {
+    c.fillStyle = "#050e1a90";
+    c.fillRect(0, 0, 24, 24);
+  }
+  c.restore();
+}
+export function keySprite(c: CanvasRenderingContext2D, x: number, y: number) {
+  c.fillStyle = "#ffdb61";
+  c.fillRect(x + 2, y + 7, 10, 10);
+  c.fillRect(x + 11, y + 10, 11, 3);
+  c.fillRect(x + 19, y + 13, 3, 4);
+  c.fillRect(x + 15, y + 13, 2, 3);
+  c.fillStyle = "#251d2a";
+  c.fillRect(x + 5, y + 10, 4, 4);
+}

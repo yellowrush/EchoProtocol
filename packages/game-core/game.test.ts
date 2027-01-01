@@ -5,7 +5,8 @@ test("connected targets and private clues", () => {
     const g = create(2, s),
       seen = new Set([W + 1]);
     for (const p of seen)
-      for (const d of [1, -1, W, -W]) if (g.map[p + d]) seen.add(p + d);
+      for (const d of [1, -1, W, -W])
+        if (g.map[p + d] || g.doors.includes(p + d)) seen.add(p + d);
     expect([...g.pads, g.cell, g.core, g.exit].every((p) => seen.has(p))).toBe(
       true,
     );

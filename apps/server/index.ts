@@ -105,7 +105,7 @@ server.on("connection", (ws, req) => {
           ping = now + 300;
         }
       } else {
-        if (key === "use" || key === "skill") {
+        if (key === "door" || key === "use" || key === "skill") {
           if (now < useAt) return;
           useAt = now + 180;
         } else {

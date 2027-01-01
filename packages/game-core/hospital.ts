@@ -39,7 +39,12 @@ export function hospital(rand: (n: number) => number) {
       const door = (row ? 10 : 6) * W + l + 1 + rand(r - l - 1);
       floor(door, name);
       doors.push(door);
-      if (col && rand(3)) {
+      if (
+        col &&
+        name !== "手术室" &&
+        zones[(top + 2) * W + l - 2] !== "手术室" &&
+        rand(3)
+      ) {
         const side = (top + 2) * W + l - 1;
         floor(side, name);
         doors.push(side);
@@ -55,8 +60,14 @@ export function hospital(rand: (n: number) => number) {
     }
   }
   // Blocked aisles leave cover without cutting off the only safe route.
+  // Require safe routes even without optional side doors.
+  const sideDoors = new Set(
+    doors.filter((p) => ![6, 10].includes(Math.floor(p / W))),
+  );
   const connected = () => {
-    const safe = map.map((v, i) => (traps.includes(i) ? 0 : v));
+    const safe = map.map((v, i) =>
+      traps.includes(i) || sideDoors.has(i) ? 0 : v,
+    );
     return flood(safe, W + 1, safe.length).size === safe.filter(Boolean).length;
   };
   for (const x of [4, 10, 17]) {
@@ -85,7 +96,13 @@ export function hospital(rand: (n: number) => number) {
   reserved.add(spawn);
   const t = traps.indexOf(spawn);
   if (t >= 0) traps.splice(t, 1);
+  const key = pick("药房");
+  const locks = doors.filter((p) => zones[p] === "手术室");
+  for (const p of doors) map[p] = 0;
   return {
+    key,
+    locks,
+    hasKey: false,
     map,
     zones,
     doors,
