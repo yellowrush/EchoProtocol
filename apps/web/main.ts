@@ -6,7 +6,7 @@ import {
   keySprite,
 } from "../../packages/assets/hospital.ts";
 import "./style.css";
-import { colors, hero, sprite } from "../../packages/assets/pixels.ts";
+import { colors, hero, sprite, watcher } from "../../packages/assets/pixels.ts";
 import {
   join,
   doorSound,
@@ -29,8 +29,18 @@ const screen = el("map") as HTMLCanvasElement;
 const canvas = document.createElement("canvas");
 canvas.width = W * 24;
 canvas.height = H * 24;
-const c = canvas.getContext("2d")!;
+const base = document.createElement("canvas");
+base.width = canvas.width;
+base.height = canvas.height;
+const c = base.getContext("2d")!;
+const foreground = canvas.getContext("2d")!;
 hero((el("hero") as HTMLCanvasElement).getContext("2d")!);
+function portrait(name: string, id: number) {
+  const node = el(name) as HTMLCanvasElement;
+  const ctx = node.getContext("2d")!;
+  ctx.clearRect(0, 0, 20, 24);
+  sprite(ctx, 0, 0, id, 1, W);
+}
 const input = document.querySelector("input")!;
 input.value = Math.random().toString(36).slice(2, 6).toUpperCase();
 let active = false,
@@ -44,6 +54,9 @@ el("join").onclick = () => {
   el("home").hidden = true;
   join(room, render, () => {
     active = false;
+    stop();
+    cancelAnimationFrame(animation);
+    animation = 0;
     el("home").hidden = false;
     el("play").hidden = el("lobby").hidden = true;
     el("error").textContent = "连接中断或房间已满、正在游戏。请重试。";
@@ -51,13 +64,13 @@ el("join").onclick = () => {
 };
 el("start").onclick = () => send("start");
 const xy = (p: number) => [(p % W) * 24, Math.floor(p / W) * 24];
-function icon(p: number, s: string, color: string) {
+function icon(p: number, s: string, color: string, ctx = c) {
   if (p < 0) return;
   const [x, y] = xy(p);
-  c.fillStyle = color;
-  c.textAlign = "center";
-  c.font = "bold 18px sans-serif";
-  c.fillText(s, x + 12, y + 18);
+  ctx.fillStyle = color;
+  ctx.textAlign = "center";
+  ctx.font = "bold 18px sans-serif";
+  ctx.fillText(s, x + 12, y + 18);
 }
 
 const screenCtx = screen.getContext("2d")!;
@@ -70,7 +83,7 @@ let overview = false,
   cameraX = 0,
   cameraY = 0;
 const slides = new Map<number, { start: number; open: boolean }>();
-let slideFrame = 0;
+
 function present() {
   cols = overview ? W : 13;
   rows = overview ? H : 10;
@@ -87,7 +100,7 @@ function present() {
     screen.width,
     screen.height,
   );
-  cancelAnimationFrame(slideFrame);
+
   if (!slides.size) return;
   screenCtx.save();
   screenCtx.scale(screen.width / (cols * 24), screen.height / (rows * 24));
@@ -107,7 +120,6 @@ function present() {
     movingPanel(screenCtx, p, slide.open ? k : 1 - k);
   }
   screenCtx.restore();
-  if (slides.size) slideFrame = requestAnimationFrame(present);
 }
 el("zoom").onclick = () => {
   overview = !overview;
@@ -139,9 +151,18 @@ function notice(msg: string) {
 }
 let previous: View | undefined,
   animation = 0;
-const base = document.createElement("canvas");
-base.width = canvas.width;
-base.height = canvas.height;
+
+const fog = document.createElement("canvas");
+fog.width = canvas.width;
+fog.height = canvas.height;
+const fc = fog.getContext("2d")!;
+fc.fillStyle = "#040911";
+fc.fillRect(0, 0, fog.width, fog.height);
+fc.fillStyle = "#101a27";
+for (let p = 0; p < W * H; p++) {
+  const [x, y] = xy(p);
+  fc.fillRect(x + 11, y + 11, 2, 2);
+}
 const ripples = new Map<string, number>();
 
 const moves = new Map<
@@ -176,8 +197,13 @@ function move(i: number, from: number, to: number, duration: number) {
   });
 }
 
+let nextDraw: () => void;
+function drawLatest() {
+  animation = 0;
+  nextDraw();
+}
 function actors(g: View, id: number) {
-  base.getContext("2d")!.drawImage(canvas, 0, 0);
+  const c = foreground;
   const now = performance.now();
   for (const [k, time] of ripples) if (now - time > 1800) ripples.delete(k);
   const events = g.waves.map((w) => {
@@ -198,30 +224,15 @@ function actors(g: View, id: number) {
     if (e) {
       const { x, y, t } = sample(-1, e.pos);
       more = t < 1;
-      c.save();
-      c.translate(x + 12, y + 12);
-      c.shadowColor = e.blind ? "#7891aa" : "#ff3523";
-      c.shadowBlur = 9;
-      c.fillStyle = e.blind ? "#8799ac" : "#ff483c";
-      for (let i = -3; i <= 3; i++)
-        c.fillRect(-11 + Math.abs(i) * 2, i * 3 - 1, 22 - Math.abs(i) * 4, 3);
-      c.shadowBlur = 0;
-      c.fillStyle = "#230d23";
-      c.fillRect(-9, -5, 18, 10);
-      if (!e.blind) {
-        c.translate(
-          Math.abs(e.dir) === 1 ? 4 * e.dir : 0,
-          Math.trunc(e.dir / W) * 3,
-        );
-        c.fillStyle = "#ffe797";
-        c.fillRect(-3, -5, 6, 10);
-        c.fillStyle = "#fff";
-        c.fillRect(-3, -4, 3, 3);
-      } else {
-        c.fillStyle = "#91a9bd";
-        c.fillRect(-9, 0, 18, 2);
-      }
-      c.restore();
+      watcher(
+        c,
+        x,
+        y,
+        g.level,
+        e.dir,
+        !!e.blind,
+        Math.round(Math.sin(2 * Math.PI * t)),
+      );
     }
 
     g.players.forEach((_, offset) => {
@@ -246,10 +257,10 @@ function actors(g: View, id: number) {
       }
       sprite(
         c,
-        x + 4,
-        y + (b.trapped ? 9 : stride ? 2 : 3),
-        colors[i],
-        2,
+        x + 2,
+        y + (b.trapped ? 7 : stride ? -2 : -1),
+        i,
+        1,
         b.facing,
         stride,
       );
@@ -257,7 +268,7 @@ function actors(g: View, id: number) {
         c.restore();
         c.fillStyle = "#ff5848";
         c.fillRect(x, y + 18, 24, 3);
-        icon(b.pos, "!", "#fff");
+        icon(b.pos, "!", "#fff", c);
       }
       if (i === id) {
         const count = g.players.filter((a) => a.pos === b.pos).length;
@@ -270,7 +281,7 @@ function actors(g: View, id: number) {
       }
       if (i === id) {
         c.fillStyle = "#fff";
-        c.fillRect(x + 8, y + 21, 8, 2);
+        c.fillRect(Math.round(x) + 8, Math.round(y) + 23, 8, 1);
       }
     });
 
@@ -290,18 +301,20 @@ function actors(g: View, id: number) {
     }
     c.globalAlpha = 1;
     present();
-    if (more) animation = requestAnimationFrame(draw);
+    if (more || slides.size) animation = requestAnimationFrame(drawLatest);
   }
-  draw();
+  nextDraw = draw;
+  if (!animation) animation = requestAnimationFrame(drawLatest);
 }
 function render({ room, id, count, seconds, game: g }: Packet) {
-  cancelAnimationFrame(animation);
   active = g?.phase === "playing";
   el("lobby").hidden = active;
   el("play").hidden = !active;
   if (!g || !active) {
+    cancelAnimationFrame(animation);
+    animation = 0;
     slides.clear();
-    cancelAnimationFrame(slideFrame);
+
     previous = undefined;
     moves.clear();
     ripples.clear();
@@ -317,6 +330,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       " · " +
       count +
       "/4";
+    portrait("portrait", id);
     el("hint").textContent =
       "你是 P" +
       (id + 1) +
@@ -358,6 +372,8 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     e = g.eye;
 
   if (!previous || previous.level !== g.level) {
+    portrait("badge", id);
+    el("play").style.setProperty("--role", colors[id]);
     slides.clear();
     moves.clear();
     memory.clear();
@@ -449,9 +465,12 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   screen.classList.toggle("danger", danger);
   skill.hidden = id < 2;
   skill.disabled = !!me.cool;
-  skill.textContent =
-    (id === 2 ? "空格 · 放电清障" : "空格 · 遮蔽巡目") +
-    (me.cool ? " · " + Math.ceil(me.cool / 2) + "s" : "");
+  skill.textContent = me.cool
+    ? Math.ceil(me.cool / 2) + "s"
+    : id === 2
+      ? "放电清障"
+      : "遮蔽巡目";
+  skill.title = "空格释放职业技能";
   if (previous && previous.level === g.level) {
     if (previous.players[id].hp > me.hp) {
       tone(90);
@@ -500,16 +519,11 @@ function render({ room, id, count, seconds, game: g }: Packet) {
 
   const scan = new Set(g.scan),
     temporary = new Set(g.temporary);
+  c.drawImage(fog, 0, 0);
   g.map.forEach((v, p) => {
+    if (v === -1 && !memory.has(p)) return;
     const [x, y] = xy(p);
 
-    if (v === -1 && !memory.has(p)) {
-      c.fillStyle = "#040911";
-      c.fillRect(x, y, 24, 24);
-      c.fillStyle = "#101a27";
-      c.fillRect(x + 11, y + 11, 2, 2);
-      return;
-    }
     if (v !== -1 && !temporary.has(p)) {
       memory.set(p, v);
       fittings.set(p, {
@@ -674,23 +688,26 @@ function render({ room, id, count, seconds, game: g }: Packet) {
         Math.floor(m.pos / W) +
         ")"
       : "";
-  el("team").replaceChildren(
-    ...g.players.map((b, i) => {
-      const s = document.createElement("span");
-      s.style.color = colors[i];
-      s.textContent =
-        "P" +
-        (i + 1) +
-        (b.pos < 0
-          ? " · ? ♥"
-          : " (" + (b.pos % W) + "," + Math.floor(b.pos / W) + ") ♥") +
-        b.hp +
-        (b.trapped ? (b.caught ? " 被捕" : " 陷落") : "") +
-        (owner === i ? "ϟ" : "") +
-        "  ";
-      return s;
-    }),
-  );
+  const team = el("team");
+  if (team.childElementCount !== g.players.length)
+    team.replaceChildren(
+      ...g.players.map(() => document.createElement("span")),
+    );
+  g.players.forEach((b, i) => {
+    const s = team.children[i] as HTMLElement;
+    s.style.color = colors[i];
+    const label =
+      "P" +
+      (i + 1) +
+      (b.pos < 0
+        ? " · ? ♥"
+        : " (" + (b.pos % W) + "," + Math.floor(b.pos / W) + ") ♥") +
+      b.hp +
+      (b.trapped ? (b.caught ? " 被捕" : " 陷落") : "") +
+      (owner === i ? "ϟ" : "") +
+      "  ";
+    if (s.textContent !== label) s.textContent = label;
+  });
 }
 screen.onpointerdown = (e) => {
   const r = screen.getBoundingClientRect();
@@ -704,15 +721,29 @@ screen.onpointerdown = (e) => {
   send(e.button === 2 ? "warn" : "mark", p);
 };
 screen.oncontextmenu = (e) => e.preventDefault();
+const pad = document.querySelector<HTMLElement>(".pad")!;
+const directions = ["up", "down", "left", "right"];
 let timer = 0,
-  held = "";
-function stop() {
+  held = "",
+  pointer: number | undefined;
+const pressed = new Map<string, string>();
+function steer(k: string) {
+  if (k === held) return;
   clearInterval(timer);
-  held = "";
+  pad.querySelector(".held")?.classList.remove("held");
+  held = k;
+  if (!k || !active) return;
+  pad.querySelector('[data-key="' + k + '"]')?.classList.add("held");
+  send(k);
+  timer = window.setInterval(() => send(k), 155);
+}
+function stop() {
+  pointer = undefined;
+  pressed.clear();
+  steer("");
 }
 function press(k: string) {
   if (!active) return;
-  if (["up", "down", "left", "right"].includes(k)) stop();
   if (k === "echo") {
     const role =
       document.querySelector<HTMLButtonElement>('[data-key="echo"]')!.dataset
@@ -721,10 +752,6 @@ function press(k: string) {
     else if (role !== "1") return;
   }
   send(k);
-  if (["up", "down", "left", "right"].includes(k)) {
-    held = k;
-    timer = window.setInterval(() => send(k), 155);
-  }
 }
 const keys: Record<string, string> = {
   " ": "skill",
@@ -743,22 +770,61 @@ const keys: Record<string, string> = {
   f: "mark",
 };
 window.onkeydown = (e) => {
-  const k = e.code === "KeyE" ? "use" : keys[e.key.toLowerCase()];
-  if (active && k) {
-    e.preventDefault();
-    if (!e.repeat) press(k);
-  }
+  const k = keys[e.key.toLowerCase()];
+  if (!active || !k || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  if (directions.includes(k)) {
+    pressed.set(e.code, k);
+    if (pointer === undefined) steer(k);
+  } else press(k);
 };
+function resume() {
+  steer([...pressed.values()].at(-1) ?? "");
+}
 window.onkeyup = (e) => {
-  if (keys[e.key.toLowerCase()] === held) stop();
+  if (pressed.delete(e.code) && pointer === undefined) resume();
 };
 window.onblur = stop;
-document.querySelectorAll<HTMLButtonElement>("[data-key]").forEach((b) => {
-  b.onpointerdown = (e) => {
-    b.setPointerCapture(e.pointerId);
-    press(b.dataset.key!);
-  };
-  b.onlostpointercapture = () => {
-    if (held === b.dataset.key) stop();
-  };
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stop();
 });
+function turn(e: PointerEvent) {
+  if (pointer !== e.pointerId) return;
+  const rect = pad.getBoundingClientRect(),
+    x = (e.clientX - rect.left) / rect.width - 0.5,
+    y = (e.clientY - rect.top) / rect.height - 0.5;
+  const radius = Math.hypot(x, y);
+  steer(
+    radius < 0.12 || radius > 0.79
+      ? ""
+      : Math.abs(x) > Math.abs(y)
+        ? x > 0
+          ? "right"
+          : "left"
+        : y > 0
+          ? "down"
+          : "up",
+  );
+}
+pad.onpointerdown = (e) => {
+  if (!active || pointer !== undefined || e.button !== 0) return;
+  pointer = e.pointerId;
+  pad.setPointerCapture(pointer);
+  turn(e);
+};
+pad.onpointermove = turn;
+function release(e: PointerEvent) {
+  if (e.pointerId === pointer) {
+    pointer = undefined;
+    resume();
+  }
+}
+pad.onpointercancel = pad.onpointerup = pad.onlostpointercapture = release;
+document
+  .querySelectorAll<HTMLButtonElement>(".actions [data-key]")
+  .forEach((b) => {
+    b.onpointerdown = (e) => {
+      if (e.button === 0 && !b.disabled) press(b.dataset.key!);
+    };
+  });
