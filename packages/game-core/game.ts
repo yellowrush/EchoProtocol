@@ -37,7 +37,8 @@ export function create(n: number, seed: number, level = 1) {
     step: 0,
     light: -1,
     lightTicks: 0,
-    alerted: false,
+    echoResponse: null as
+      null | "miss" | "busy" | "rest" | "investigate" | "blocked",
     lure: [] as number[],
     soundId: 0,
     sounds: [] as {
@@ -62,6 +63,7 @@ export function create(n: number, seed: number, level = 1) {
       caught: false,
       facing: W,
       gaze: 0,
+      guard: 0,
       watch: 0,
       quiet: false,
       cool: 0,
@@ -149,9 +151,10 @@ function cone(g: Game, pos: number, dir: number, radius = 6) {
 }
 export function moveDelay(g: Game, id: number) {
   const a = g.players[id];
-  return sight(g).includes(a.pos) ? (a.gaze >= 5 ? 420 : 310) : 115;
+  return !a.guard && sight(g).includes(a.pos) ? (a.gaze >= 5 ? 420 : 310) : 115;
 }
 function immobilize(g: Game, a: Game["players"][number], caught: boolean) {
+  a.guard = 0;
   a.trapped = true;
   a.caught = caught;
   a.gaze = 0;
@@ -163,7 +166,9 @@ function immobilize(g: Game, a: Game["players"][number], caught: boolean) {
   return g.phase === "lost";
 }
 function contact(g: Game) {
-  const b = g.players.find((b) => !b.trapped && b.pos === g.eye.pos);
+  const b = g.players.find(
+    (b) => !b.trapped && !b.guard && b.pos === g.eye.pos,
+  );
   if (!b || g.eye.blind) return false;
   immobilize(g, b, true);
   rest(g, 4);
@@ -183,7 +188,7 @@ export function tick(g: Game) {
       a.scan = [];
       a.returnPos = -1;
     }
-    if (a.trapped || !ray.includes(a.pos)) {
+    if (a.trapped || a.guard || !ray.includes(a.pos)) {
       a.gaze = 0;
       continue;
     }
@@ -208,6 +213,7 @@ export function tick(g: Game) {
       exposed = i;
   }
   update(g, ray, () => contact(g), exposed);
+  for (const b of g.players) if (b.guard) b.guard--;
 }
 export function view(g: Game, id: number) {
   const me = g.players[id];
@@ -243,22 +249,22 @@ export function view(g: Game, id: number) {
   const hear = id === 1 ? flood(g.map, me.pos, 7) : null;
   const localEye =
     sees(g.eye.pos) || (id === 3 && distance(me.pos, g.eye.pos) <= 5);
-  const {
-    ai,
-    lastStep,
-    damage,
-    braces,
-    broken,
-    lure,
-    doorReady,
-    soundId,
-    sounds,
-    kitCabinet,
-    searched,
-    ...state
-  } = g;
+  const { ai, damage, braces, broken, doorReady, sounds, searched } = g;
+  // Only public state may cross the wire. Never spread Game or its entities.
   return {
-    ...state,
+    level: g.level,
+    phase: g.phase,
+    reason: g.reason,
+    step: g.step,
+    light: g.light,
+    lightTicks: g.lightTicks,
+    open: g.open,
+    loaded: g.loaded,
+    pulseIn: g.pulseIn,
+    owner: g.owner,
+    meds: g.meds,
+    keyHolder: g.keyHolder,
+    marks: g.marks.map(({ id, pos, kind, time }) => ({ id, pos, kind, time })),
     exposure: me.watch,
     intent: id === 3 ? (g.eye.blind ? "rest" : ai.mode) : null,
     watcherName: profile(g.level).name,
@@ -275,10 +281,12 @@ export function view(g: Game, id: number) {
     windows: g.windows.filter((p) => sees(p) || surfaces.has(p)),
     peek,
     lit,
-    alerted: id === 1 && me.echo > 18 && g.alerted,
+    echoResponse: id === 1 && me.echo > 18 ? g.echoResponse : null,
     role: roles[id],
     zones: g.zones.map((z, p) => (sees(p) ? z : "")),
-    props: g.props.filter((o) => sees(o.pos)),
+    props: g.props
+      .filter((o) => sees(o.pos))
+      .map(({ pos, kind }) => ({ pos, kind })),
     searched: searched.filter(sees),
     action: interaction(g, id).label,
     doors,
@@ -288,13 +296,28 @@ export function view(g: Game, id: number) {
     key: sees(g.key) ? g.key : -1,
     sounds: sounds
       .filter((s) => s.listeners.includes(id))
-      .map(({ listeners, ...event }) => event),
+      .map(({ id, pos, open, step, impact }) => ({
+        id,
+        pos,
+        open,
+        step,
+        impact,
+      })),
     targets: g.map.flatMap((v, p) =>
       v && visible(g.map, me.pos, p, 3) ? [p] : [],
     ),
     map: g.map.map((v, p) => (sensed(p) || surfaces.has(p) ? v : -1)),
-    players: g.players.map(({ scan, returnPos, watch, ...a }, i) => ({
-      ...a,
+    players: g.players.map((a, i) => ({
+      hp: a.hp,
+      trapped: a.trapped,
+      caught: a.caught,
+      guard: a.guard,
+      quiet: (i === id || sees(a.pos)) && a.quiet,
+      facing: i === id || sees(a.pos) ? a.facing : 0,
+      gaze: i === id ? a.gaze : 0,
+      ping: i === id ? a.ping : 0,
+      cool: i === id ? a.cool : 0,
+      echo: i === id ? a.echo : 0,
       pos: i === id || sees(a.pos) ? a.pos : -1,
     })),
     scan: me.scan,
@@ -302,11 +325,15 @@ export function view(g: Game, id: number) {
     returnPos: me.returnPos,
     blind: g.eye.blind,
     beam: sight(g).filter(sees),
-    eye: localEye ? g.eye : null,
+    eye: localEye
+      ? { pos: g.eye.pos, dir: g.eye.dir, blind: g.eye.blind }
+      : null,
     waves: hear
-      ? g.waves.filter((w) =>
-          w.id < 0 ? distance(me.pos, w.pos) <= 10 : hear.has(w.pos),
-        )
+      ? g.waves
+          .filter((w) =>
+            w.id < 0 ? distance(me.pos, w.pos) <= 10 : hear.has(w.pos),
+          )
+          .map(({ pos, id, step }) => ({ pos, id, step }))
       : [],
     traps:
       id === 1
@@ -401,7 +428,7 @@ export function act(
     a.quiet = quiet;
     a.watch = 0;
     if (!quiet) ripple(g, id, p);
-    if (g.eye.pos === p && !g.eye.blind) {
+    if (g.eye.pos === p && !g.eye.blind && !a.guard) {
       immobilize(g, a, true);
       rest(g, 4);
       return;
@@ -451,7 +478,16 @@ export function act(
       a.scan = [...paths.keys()];
       a.returnPos = paths.has(g.eye.pos) ? g.eye.pos : -1;
       // Strong pulse reaches through doors, but navigation stops on the near side.
-      g.alerted = noise(g, a.pos, 14, true);
+      const heard = noise(g, a.pos, 14, true);
+      g.echoResponse = !heard
+        ? "miss"
+        : g.eye.blind
+          ? "rest"
+          : g.ai.mode === "hunt" || g.ai.door >= 0
+            ? "busy"
+            : g.lure.at(-1) === a.pos || a.pos === g.eye.pos
+              ? "investigate"
+              : "blocked";
     } else {
       if (a.ping) return;
       if (target !== undefined) {
@@ -486,6 +522,7 @@ export function act(
   const action = interaction(g, id);
   if (action.rescue !== undefined) {
     noise(g, a.pos, 3);
+    g.players[action.rescue].guard = 5;
     g.players[action.rescue].trapped = false;
     g.players[action.rescue].caught = false;
     return;

@@ -152,6 +152,11 @@ export function hospital(rand: (n: number) => number) {
       );
       if (pane !== undefined) windows.push(pane);
     }
+  // Reserve both sides even on optional side doors. Keep seeded objectives unchanged.
+  const clear = new Set([
+    ...doors.flatMap((p) => Object.values(dirs).map((d) => p + d)),
+    ...windows.flatMap((p) => [p - W, p + W]),
+  ]);
   return {
     windows,
     key,
@@ -161,7 +166,7 @@ export function hospital(rand: (n: number) => number) {
     zones,
     doors,
     props,
-    traps,
+    traps: traps.filter((p) => !clear.has(p)),
     spawn,
     cell: pick("配电室"),
     core: pick("手术室"),

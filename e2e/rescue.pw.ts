@@ -36,6 +36,7 @@ test("shared cabinet search, pit, immobility and partner rescue", async ({
   if (process.env.PREVIEW) await b.screenshot({ path: "../work/rescue.png" });
   await b.locator(".primary").tap();
   await expect(a.locator("#task")).not.toContainText("陷入");
+  await expect(a.locator("#sense")).toContainText("救援保护");
   for (const k of "aw") {
     await a.keyboard.press(k);
     await a.waitForTimeout(200);

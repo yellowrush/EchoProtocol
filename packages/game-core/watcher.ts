@@ -23,6 +23,7 @@ export function brain() {
     search: 0,
     hit: 0,
     walked: false,
+    peekStart: -Infinity,
   };
 }
 function route(g: Game, paths: Map<number, number>, goal: number) {
@@ -161,7 +162,7 @@ export function update(
   if (a.mode === "rest") search(g);
   if (capture()) return;
   const target = g.players
-    .filter((b) => !b.trapped && ray.includes(b.pos))
+    .filter((b) => !b.trapped && !b.guard && ray.includes(b.pos))
     .sort((b, c) => distance(e.pos, b.pos) - distance(e.pos, c.pos))[0];
   if (target) {
     if (a.mode !== "hunt") {
@@ -177,13 +178,18 @@ export function update(
     a.mode = "investigate";
     a.speed = 0;
   }
+  // Allow a brief second look, but never extend the same pause by stepping in and out.
+  const sincePeek = g.step - a.peekStart;
+  const canPause =
+    a.mode !== "investigate" && (sincePeek >= 6 || sincePeek < 3);
   if (
     !target &&
     exposed >= 0 &&
     a.door < 0 &&
-    (a.mode !== "investigate" || g.players[exposed].watch === 3)
+    (canPause || g.players[exposed].watch === 3)
   ) {
     const b = g.players[exposed];
+    if (sincePeek >= 6) a.peekStart = g.step;
     e.dir = Math.sign(b.pos - e.pos) * W;
     if (b.watch < 3) return;
     a.mode = "investigate";
