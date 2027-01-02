@@ -274,6 +274,11 @@ function actors(g: View, id: number) {
         b.facing,
         stride,
       );
+      if (b.guard) {
+        c.strokeStyle = "#8ffff2";
+        c.lineWidth = 1;
+        c.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, 23, 23);
+      }
       if (b.trapped) {
         c.restore();
         c.fillStyle = "#ff5848";
@@ -320,7 +325,7 @@ function actors(g: View, id: number) {
   nextDraw = draw;
   if (!animation) animation = requestAnimationFrame(drawLatest);
 }
-function render({ room, id, count, seconds, game: g }: Packet) {
+function render({ room, id, count, seconds, result, game: g }: Packet) {
   active = g?.phase === "playing";
   el("lobby").hidden = active;
   el("play").hidden = !active;
@@ -334,10 +339,10 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     ripples.clear();
     stop();
     el("status").textContent =
-      (g?.phase === "won"
+      (result?.phase === "won"
         ? "撤离成功！"
-        : g
-          ? "任务失败 · " + g.reason + " · "
+        : result
+          ? "任务失败 · " + result.reason + " · "
           : "") +
       "房间 " +
       room +
@@ -357,7 +362,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
           ? "等待 P1 开始"
           : "队员已就绪");
     el("start").hidden = !!id || count < 2;
-    el("start").textContent = g ? "重新开始" : "开始探索";
+    el("start").textContent = result ? "重新开始" : "开始探索";
     return;
   }
   const a = id === 0,
@@ -475,7 +480,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
         ? " · 钥匙 P" + (g.keyHolder + 1)
         : "") +
     (" · 急救包 ×" + g.meds);
-  const danger = !me.trapped && g.beam.includes(me.pos);
+  const danger = !me.trapped && !me.guard && g.beam.includes(me.pos);
   const changed = previous?.step !== g.step;
   const d = e ? distance(e.pos, me.pos) : Infinity;
   const text = danger
@@ -493,11 +498,15 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   }
   el("sense").textContent =
     (g.scan.length && !danger
-      ? g.returnPos >= 0
-        ? "⚠ 红叉是残影，巡目已听见！离开发声处"
-        : g.alerted
-          ? "回声探路 · 巡目听到了！"
-          : "回声探路 · 已探测陷阱，巡目未听见"
+      ? "回声探路 · " +
+        {
+          miss: "未引怪",
+          busy: "巡目听到但未转向",
+          rest: "巡目闭眼中",
+          investigate: "正在调查声源",
+          blocked: "巡目被门阻挡",
+        }[g.echoResponse ?? "miss"] +
+        (g.returnPos >= 0 ? " · 红叉是残影" : "")
       : !danger && g.peek.length
         ? "窗边观察 · 蓝色扇区可见，玻璃不可穿越"
         : !danger && g.lightTicks
@@ -537,6 +546,9 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     }
   }
 
+  if (me.guard)
+    el("sense").textContent =
+      "救援保护 · " + me.guard / 2 + " 秒内免捕获，避开陷阱";
   skill.hidden = id < 2;
   skill.disabled = !!me.cool;
   skill.textContent = me.cool
@@ -595,7 +607,9 @@ function render({ room, id, count, seconds, game: g }: Packet) {
         footstep(((b.pos % W) - (me.pos % W)) / 8, id === i ? 0.115 : 0.055);
       move(i, from, b.pos, lastView.beam.includes(from) || b.quiet ? 300 : 155);
     });
-    move(-1, lastView.eye?.pos ?? -1, e?.pos ?? -1, 480);
+    if (g.players.some((b, i) => b.caught && !lastView.players[i].caught))
+      moves.delete(-1);
+    else move(-1, lastView.eye?.pos ?? -1, e?.pos ?? -1, 480);
   }
   previous = g;
 

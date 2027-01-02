@@ -17,6 +17,7 @@ export type Packet = {
   id: number;
   count: number;
   seconds: number;
+  result?: { phase: "won" | "lost"; reason: string };
   error?: string;
   game?: import("../game-core/game.ts").View;
 };
