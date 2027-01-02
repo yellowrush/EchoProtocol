@@ -1,0 +1,98 @@
+import { test, expect } from "vitest";
+import { create, act, tick, view, W } from "./game.ts";
+const p = 6 * W + 6;
+function hall(level = 1) {
+  const g = create(4, 888, level);
+  g.map.fill(0);
+  for (let i = -4; i < 23; i++) g.map[p + i] = 1;
+  g.traps = [];
+  g.doors = [];
+  g.locks = [];
+  g.windows = [];
+  g.eye.pos = p;
+  g.eye.dir = 1;
+  return g;
+}
+function advance(g: ReturnType<typeof hall>, n: number) {
+  for (let i = 0; i < n; i++) tick(g);
+}
+test("echo pauses patrol then investigates and searches without tracking the caller", () => {
+  const g = hall();
+  g.players[1].pos = p - 3;
+  act(g, 1, "echo");
+  g.players[1].pos = W + 1;
+  expect(g.ai.mode).toBe("alert");
+  advance(g, 2);
+  expect(g.eye.pos).toBe(p);
+  advance(g, 3);
+  expect(g.eye.pos).toBe(p - 3);
+  expect(g.ai.mode).toBe("search");
+  expect(view(g, 2)).not.toHaveProperty("ai");
+  advance(g, 10);
+  expect(g.ai.mode).toBe("patrol");
+});
+test("pursuit accelerates, only physical contact captures", () => {
+  const g = hall();
+  g.players[0].pos = p + 6;
+  advance(g, 3);
+  expect(g.eye.pos).toBeGreaterThan(p + 3);
+  expect(g.players[0].hp).toBe(4);
+  tick(g);
+  expect(g.players[0].caught).toBe(true);
+  expect(g.players[0].hp).toBe(3);
+});
+function slam(locked = false) {
+  const g = hall(),
+    d = p + 3;
+  g.doors = [d];
+  if (locked) {
+    g.locks = [d];
+    g.keyHolder = 0;
+  }
+  g.players[0].pos = d + 1;
+  tick(g);
+  act(g, 0, "use");
+  return { g, d };
+}
+test("only a witnessed retreat through an ordinary door allows three impacts", () => {
+  const { g, d } = slam();
+  advance(g, 6);
+  expect(g.map[d]).toBe(0);
+  expect(view(g, 0).damage[d]).toBeGreaterThan(0);
+  advance(g, 3);
+  expect(g.map[d]).toBe(1);
+  expect(g.broken).toContain(d);
+  act(g, 0, "use");
+  expect(g.map[d]).toBe(1);
+  const other = slam(true);
+  advance(other.g, 14);
+  expect(other.g.map[d]).toBe(0);
+  const quiet = hall();
+  quiet.doors = [d];
+  quiet.players[0].pos = d + 1;
+  act(quiet, 0, "use");
+  advance(quiet, 18);
+  expect(quiet.map[d]).toBe(0);
+});
+test("fast footsteps and discharge make noise without revealing paths", () => {
+  const g = hall();
+  g.players[2].pos = p - 2;
+  act(g, 2, "left", undefined, 500);
+  expect(g.lure).toEqual([]);
+  act(g, 2, "left", undefined, 665);
+  expect(g.lure.at(-1)).toBe(p - 4);
+  g.lure = [];
+  act(g, 2, "skill");
+  expect(g.lure.at(-1)).toBe(p - 4);
+});
+
+test("crossing a door between two AI ticks preserves the witnessed route", () => {
+  const g = hall();
+  g.doors = [p + 4];
+  g.players[0].pos = p + 3;
+  tick(g);
+  act(g, 0, "right");
+  act(g, 0, "right");
+  act(g, 0, "use");
+  expect(g.ai.door).toBe(p + 4);
+});

@@ -21,6 +21,7 @@ test.each([2, 3, 4])("all floors using legal actions for %i players", (n) => {
           (g.map[q] ||
             (g.doors.includes(q) &&
               (g.keyHolder === id || !g.locks.includes(q)))) &&
+          q !== g.eye.pos &&
           !paths.has(q) &&
           !g.traps.includes(q)
         )

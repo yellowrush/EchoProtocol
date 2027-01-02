@@ -1,3 +1,4 @@
+import { track, brain, noise, shut, rest, update } from "./watcher.ts";
 import { hospital } from "./hospital.ts";
 import { distance, visible, flood } from "./perception.ts";
 export { distance } from "./perception.ts";
@@ -13,6 +14,10 @@ export function create(n: number, seed: number, level = 1) {
   const { spawn, ...ward } = hospital(rand);
   return {
     ...ward,
+    ai: brain(),
+    damage: {} as Record<number, number>,
+    broken: [] as number[],
+    lastStep: [] as number[],
     level,
     eye: {
       pos: spawn,
@@ -29,6 +34,7 @@ export function create(n: number, seed: number, level = 1) {
       id: number;
       pos: number;
       open: boolean;
+      impact?: boolean;
       step: number;
       listeners: number[];
     }[],
@@ -56,22 +62,11 @@ export function create(n: number, seed: number, level = 1) {
     marks: [] as { id: number; pos: number; kind: string; time: number }[],
   };
 }
-type Game = ReturnType<typeof create>;
+export type Game = ReturnType<typeof create>;
 
 export const roles = ["光谱", "声纳", "工程师", "灵媒"];
 function ripple(g: Game, id: number, pos: number) {
   g.waves.push({ id, pos, step: g.step });
-}
-// The sound originates at the threshold, including when the door has just shut.
-function investigate(g: Game, paths: Map<number, number>, source: number) {
-  if (!paths.has(g.eye.pos)) return;
-  g.lure = [];
-  let p = g.eye.pos;
-  while (p !== source) {
-    p = paths.get(p)!;
-    if (!g.map[p]) break;
-    g.lure.push(p);
-  }
 }
 function adjacentDoor(g: Game, id: number) {
   return g.doors.find((d) => distance(d, g.players[id].pos) === 1) ?? -1;
@@ -87,6 +82,7 @@ function toggleDoor(g: Game, id: number, target?: number) {
   if (target !== undefined && target !== p) return;
   if (
     p < 0 ||
+    g.broken.includes(p) ||
     g.step < (g.doorReady[p] ?? 0) ||
     (g.locks.includes(p) && g.keyHolder !== id)
   )
@@ -100,13 +96,13 @@ function toggleDoor(g: Game, id: number, target?: number) {
   const open = !g.map[p];
   g.map[p] = Number(open);
   g.doorReady[p] = g.step + 2;
+  if (open) delete g.damage[p];
   if (!open) {
-    const cut = g.lure.indexOf(p);
-    if (cut >= 0) g.lure.length = cut;
+    shut(g, p);
     for (const a of g.players) if (!sight(g).includes(a.pos)) a.gaze = 0;
   }
   const paths = flood(g.map, p, 6);
-  investigate(g, paths, p);
+  noise(g, p, g.locks.includes(p) ? 8 : 6);
   ripple(g, open ? -2 : -3, p);
   const listeners = g.players.flatMap((a, i) =>
     (i === 1 ? distance(p, a.pos) <= 10 : paths.has(a.pos)) ? [i] : [],
@@ -134,7 +130,8 @@ function cone(g: Game, pos: number, dir: number) {
   return ray;
 }
 export function moveDelay(g: Game, id: number) {
-  return sight(g).includes(g.players[id].pos) ? 310 : 115;
+  const a = g.players[id];
+  return sight(g).includes(a.pos) ? (a.gaze >= 5 ? 420 : 310) : 115;
 }
 function immobilize(g: Game, a: Game["players"][number], caught: boolean) {
   a.trapped = true;
@@ -147,15 +144,20 @@ function immobilize(g: Game, a: Game["players"][number], caught: boolean) {
   }
   return g.phase === "lost";
 }
+function contact(g: Game) {
+  const b = g.players.find((b) => !b.trapped && b.pos === g.eye.pos);
+  if (!b || g.eye.blind) return false;
+  immobilize(g, b, true);
+  rest(g, 4);
+  return true;
+}
 export function tick(g: Game) {
   if (g.phase !== "playing") return;
   g.step++;
   if (g.lightTicks && !--g.lightTicks) g.light = -1;
   g.sounds = g.sounds.filter((s) => g.step - s.step < 3);
   g.waves = g.waves.filter((w) => g.step - w.step < 3);
-  const e = g.eye,
-    ray = sight(g);
-  let locked = false;
+  const ray = sight(g);
   for (const a of g.players) {
     if (a.cool) a.cool--;
     if (a.ping) a.ping--;
@@ -167,47 +169,10 @@ export function tick(g: Game) {
       a.gaze = 0;
       continue;
     }
-    locked = true;
-    if (++a.gaze >= 3) {
-      a.gaze = 0;
-      e.blind = 5;
-      if (immobilize(g, a, true)) return;
-    }
+    a.gaze++;
   }
-  if (e.blind) {
-    e.blind--;
-    return;
-  }
-
-  let pursuing = -1;
-  if (locked) {
-    const target = g.players
-      .filter((a) => !a.trapped && ray.includes(a.pos))
-      .sort((a, b) => distance(a.pos, e.pos) - distance(b.pos, e.pos))[0];
-    if (!target || target.pos === e.pos) return;
-    pursuing = target.pos;
-    investigate(g, flood(g.map, target.pos, 12), target.pos);
-    if (g.lure.length <= 1) return;
-  }
-  const directions = [1, W, -1, -W];
-  const options = directions.filter(
-    (d) => g.map[e.pos + d] && e.pos + d !== W + 1,
-  );
-  const forward = options.filter((d) => d !== -e.dir);
-  const choices = forward.length ? forward : options;
-  if (!choices.length) return;
-  if (g.lure.length && !g.map[g.lure[0]]) g.lure = [];
-  if (g.lure.length) e.dir = g.lure.shift()! - e.pos;
-  else e.dir = choices[(g.step + e.pos) % choices.length];
-  e.pos += e.dir;
-  if (pursuing >= 0) {
-    const dx = (pursuing % W) - (e.pos % W),
-      dy = Math.floor(pursuing / W) - Math.floor(e.pos / W);
-    e.dir = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : W * Math.sign(dy);
-  }
-  ripple(g, -1, e.pos);
+  update(g, ray, () => contact(g));
 }
-
 export function view(g: Game, id: number) {
   const me = g.players[id];
 
@@ -242,10 +207,29 @@ export function view(g: Game, id: number) {
   const hear = id === 1 ? flood(g.map, me.pos, 7) : null;
   const localEye =
     sees(g.eye.pos) || (id === 3 && distance(me.pos, g.eye.pos) <= 5);
-  const { lure, doorReady, soundId, sounds, kitCabinet, searched, ...state } =
-    g;
+  const {
+    ai,
+    lastStep,
+    damage,
+    broken,
+    lure,
+    doorReady,
+    soundId,
+    sounds,
+    kitCabinet,
+    searched,
+    ...state
+  } = g;
   return {
     ...state,
+    broken: broken.filter((p) => doors.includes(p)),
+    damage: Object.fromEntries(
+      doors.filter((p) => damage[p]).map((p) => [p, damage[p]]),
+    ),
+    threat:
+      ai.walked && distance(me.pos, g.eye.pos) <= 12
+        ? Math.ceil(distance(me.pos, g.eye.pos) / 3)
+        : 0,
     windows: g.windows.filter((p) => sees(p) || surfaces.has(p)),
     peek,
     lit,
@@ -318,7 +302,7 @@ function interaction(g: Game, id: number) {
   if (g.loaded && g.players.every((b) => b.pos === g.exit))
     return { label: "撤离" };
   const door = adjacentDoor(g, id);
-  if (door >= 0) {
+  if (door >= 0 && !g.broken.includes(door)) {
     const occupied =
       g.eye.pos === door || g.players.some((b) => b.pos === door);
     return {
@@ -362,9 +346,18 @@ export function act(
     a.facing = p - a.pos;
     a.pos = p;
     ripple(g, id, p);
+    if (g.eye.pos === p && !g.eye.blind) {
+      immobilize(g, a, true);
+      rest(g, 4);
+      return;
+    }
+    noise(g, p, now - (g.lastStep[id] ?? -Infinity) < 250 ? 5 : 2);
+    g.lastStep[id] = now;
     if (!sight(g).includes(p)) a.gaze = 0;
+    else track(g, id);
     if (g.traps.includes(p)) {
       g.traps = g.traps.filter((t) => t !== p);
+      noise(g, p, 8);
       immobilize(g, a, false);
       return;
     }
@@ -376,11 +369,12 @@ export function act(
       a.cool = 32;
     }
     if (id === 2) {
+      noise(g, a.pos, 10);
       g.traps = g.traps.filter((p) => distance(a.pos, p) > 4);
       a.cool = 20;
     }
     if (id === 3) {
-      g.eye.blind = 10;
+      rest(g, 10);
       a.cool = 36;
       for (const b of g.players) b.gaze = 0;
     }
@@ -395,14 +389,7 @@ export function act(
       a.scan = [...paths.keys()];
       a.returnPos = paths.has(g.eye.pos) ? g.eye.pos : -1;
       // Strong pulse reaches through doors, but navigation stops on the near side.
-      const soundMap = g.map.slice();
-      for (const d of g.doors) soundMap[d] = 1;
-      const heard = flood(soundMap, a.pos, 14);
-      g.alerted = heard.has(g.eye.pos);
-      if (g.alerted) {
-        const walk = flood(g.map, a.pos, 14);
-        investigate(g, walk.has(g.eye.pos) ? walk : heard, a.pos);
-      }
+      g.alerted = noise(g, a.pos, 14, true);
     } else {
       if (a.ping) return;
       if (target !== undefined) {
@@ -423,21 +410,27 @@ export function act(
     );
     g.marks.push({ id, pos, kind: key, time: now });
   }
-  if (g.pads.every((p) => g.players.some((b) => b.pos === p))) g.open = true;
+  if (!g.open && g.pads.every((p) => g.players.some((b) => b.pos === p))) {
+    g.open = true;
+    noise(g, a.pos, 10);
+  }
   if (key !== "use") return;
   const action = interaction(g, id);
   if (action.rescue !== undefined) {
+    noise(g, a.pos, 3);
     g.players[action.rescue].trapped = false;
     g.players[action.rescue].caught = false;
     return;
   }
   if (action.door !== undefined) return toggleDoor(g, id, target);
   if (action.cabinet !== undefined) {
+    noise(g, a.pos, 4);
     g.searched.push(action.cabinet);
     if (action.cabinet === g.kitCabinet) g.meds++;
     return;
   }
   if (action.heal) {
+    noise(g, a.pos, 2);
     a.hp = Math.min(4, a.hp + 2);
     g.meds--;
     return;

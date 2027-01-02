@@ -181,7 +181,10 @@ function move(i: number, from: number, to: number, duration: number) {
   if (
     from < 0 ||
     to < 0 ||
-    distance(from, to) !== 1 ||
+    (i === -1
+      ? distance(from, to) > 3 ||
+        (from % W !== to % W && Math.floor(from / W) !== Math.floor(to / W))
+      : distance(from, to) !== 1) ||
     matchMedia("(prefers-reduced-motion: reduce)").matches
   ) {
     moves.delete(i);
@@ -417,15 +420,25 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   for (const sound of g.sounds)
     if (sound.id > lastSound) {
       lastSound = sound.id;
+      if (sound.impact) {
+        tone(66, 0, 0.13);
+        footstep(0, 0.32);
+        pulse(80);
+        notice(sound.open ? "门被撞坏，无法关门！" : "巡目正在撞门！");
+        if (!sound.open) continue;
+      }
       if (
         g.doors.includes(sound.pos) &&
         !matchMedia("(prefers-reduced-motion: reduce)").matches
       )
         slides.set(sound.pos, { start: performance.now(), open: sound.open });
       doorSound(sound.open, ((sound.pos % W) - (me.pos % W)) / 6);
-      notice(
-        sound.open ? "听见开门声 · 6 步内可引怪" : "听见关门声 · 6 步内可引怪",
-      );
+      if (!sound.impact)
+        notice(
+          sound.open
+            ? "听见开门声 · 6 步内可引怪"
+            : "听见关门声 · 6 步内可引怪",
+        );
     }
   if (
     previous?.level === g.level &&
@@ -448,7 +461,15 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   const danger = !me.trapped && g.beam.includes(me.pos);
   const changed = previous?.step !== g.step;
   const d = e ? distance(e.pos, me.pos) : Infinity;
-  const text = danger ? "⚠ 注视减速！快躲到掩体后 " + me.gaze + "/3" : tips[id];
+  const text = danger
+    ? me.gaze >= 5
+      ? "⚠ 重度减速！立即切断视线"
+      : "⚠ 被注视！快绕到掩体后"
+    : tips[id];
+  if (changed && g.threat && id !== 1) {
+    tone(80 + g.threat * 9, 0, 0.065 / g.threat);
+    if (g.threat === 1) footstep(0, 0.12);
+  }
   el("sense").textContent =
     (g.scan.length && !danger
       ? g.returnPos >= 0
@@ -553,6 +574,11 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       const locked = v === -1 ? f?.locked : g.locks.includes(p);
 
       doorPanel(c, x, y, !!locked && g.keyHolder !== id, v === -1);
+      if (g.damage[p]) {
+        c.fillStyle = "#ff9366";
+        for (let j = 0; j < g.damage[p] * 4; j++)
+          c.fillRect(x + 8 + (j % 3) * 2, y + 3 + j * 2, 3, 2);
+      }
       return;
     }
     paintTile(
@@ -566,6 +592,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       scan.has(p),
     );
   });
+  for (const p of g.broken) icon(p, "╳", "#c68361");
   if (g.key >= 0) keySprite(c, ...(xy(g.key) as [number, number]));
   for (const o of g.props)
     if (o.kind === "cabinet") {
