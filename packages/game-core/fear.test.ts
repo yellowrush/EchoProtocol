@@ -139,3 +139,68 @@ test("carrier emits new location only every eight seconds, spirit alone feels in
   tick(g);
   expect(g.lure.at(-1)).toBe(p + 22);
 });
+
+test("surgical watcher trades vision for sensitive hearing", () => {
+  const a = hall(1),
+    b = hall(3);
+  for (const g of [a, b]) g.players[0].pos = p + 5;
+  expect(view(a, 0).beam).toContain(p + 5);
+  expect(view(b, 0).beam).not.toContain(p + 5);
+  for (const g of [a, b]) {
+    g.players[0].pos = p + 3;
+    act(g, 0, "right");
+  }
+  expect(a.lure).toEqual([]);
+  expect(b.lure.at(-1)).toBe(p + 4);
+});
+test("engineer brace absorbs two extra strikes and never locks an exit", () => {
+  const { g, d } = slam();
+  g.players[2].pos = d + 1;
+  act(g, 2, "skill");
+  expect(view(g, 2).braces).toContain(d);
+  expect(g.players[2].cool).toBeGreaterThan(0);
+  advance(g, 9);
+  expect(g.map[d]).toBe(0);
+  advance(g, 4);
+  expect(g.map[d]).toBe(1);
+  const h = hall();
+  h.doors = [p + 6];
+  h.map[p + 6] = 0;
+  h.players[2].pos = p + 5;
+  act(h, 2, "skill");
+  act(h, 2, "use");
+  expect(h.map[p + 6]).toBe(1);
+  expect(h.braces).toEqual([]);
+});
+test("isolate accelerates and searches longer", () => {
+  const g = hall(5);
+  g.players[0].pos = p + 6;
+  advance(g, 3);
+  expect(g.players[0].caught).toBe(true);
+  const b = hall(5);
+  b.ai.mode = "investigate";
+  tick(b);
+  advance(b, 9);
+  expect(b.ai.mode).toBe("search");
+});
+
+test("a confirmed glimpse routes to a closed entrance, never through glass", () => {
+  const g = hall(),
+    d = p + 2 + W;
+  g.windows = [p + W];
+  g.doors = [d];
+  for (let i = 0; i <= 2; i++) g.map[p + 2 * W + i] = 1;
+  g.players[0].pos = p + 2 * W;
+  advance(g, 3);
+  expect(g.lure).toEqual([p + 1, p + 2]);
+  expect(g.ai.door).toBe(-1);
+});
+test("spirit warning shares intent without disclosing the monster position", () => {
+  const g = hall();
+  g.ai.mode = "hunt";
+  act(g, 3, "warn");
+  expect(view(g, 1).marks[0].kind).toBe("spotted");
+  expect(view(g, 1).eye).toBeNull();
+  act(g, 3, "warn");
+  expect(g.marks).toHaveLength(1);
+});

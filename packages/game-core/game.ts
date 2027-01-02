@@ -1,4 +1,5 @@
 import {
+  profile,
   signalCore,
   track,
   brain,
@@ -24,6 +25,7 @@ export function create(n: number, seed: number, level = 1) {
     ...ward,
     ai: brain(),
     damage: {} as Record<number, number>,
+    braces: [] as number[],
     broken: [] as number[],
     lastStep: [] as number[],
     level,
@@ -107,7 +109,10 @@ function toggleDoor(g: Game, id: number, target?: number) {
   const open = !g.map[p];
   g.map[p] = Number(open);
   g.doorReady[p] = g.step + 2;
-  if (open) delete g.damage[p];
+  if (open) {
+    delete g.damage[p];
+    g.braces = g.braces.filter((d) => d !== p);
+  }
   if (!open) {
     shut(g, p);
     for (const a of g.players) if (!sight(g).includes(a.pos)) a.gaze = 0;
@@ -121,21 +126,23 @@ function toggleDoor(g: Game, id: number, target?: number) {
   g.sounds.push({ id: ++g.soundId, pos: p, open, step: g.step, listeners });
 }
 function sight(g: Game) {
-  return g.eye.blind ? [] : cone(g, g.eye.pos, g.eye.dir);
+  return g.eye.blind
+    ? []
+    : cone(g, g.eye.pos, g.eye.dir, profile(g.level).vision);
 }
-function cone(g: Game, pos: number, dir: number) {
+function cone(g: Game, pos: number, dir: number, radius = 6) {
   const ray = [pos];
   const from = g.map[pos] ? pos : pos + dir;
   if (!g.map[from]) return ray;
   const dx = Math.abs(dir) === 1 ? dir : 0,
     dy = Math.trunc(dir / W);
-  for (let depth = 1; depth <= 6; depth++)
+  for (let depth = 1; depth <= radius; depth++)
     for (let side = -depth; side <= depth; side++) {
       const x = (pos % W) + depth * dx - side * dy,
         y = Math.floor(pos / W) + depth * dy + side * dx;
       if (x < 1 || x >= W - 1 || y < 1 || y >= H - 1) continue;
       const p = y * W + x;
-      if (g.map[p] && distance(pos, p) <= 6 && visible(g.map, from, p, 6))
+      if (g.map[p] && distance(pos, p) <= radius && visible(g.map, from, p, 6))
         ray.push(p);
     }
   return ray;
@@ -240,6 +247,7 @@ export function view(g: Game, id: number) {
     ai,
     lastStep,
     damage,
+    braces,
     broken,
     lure,
     doorReady,
@@ -253,6 +261,9 @@ export function view(g: Game, id: number) {
     ...state,
     exposure: me.watch,
     intent: id === 3 ? (g.eye.blind ? "rest" : ai.mode) : null,
+    watcherName: profile(g.level).name,
+    braces: braces.filter((p) => doors.includes(p)),
+    canBrace: id === 2 && braceDoor(g, id) >= 0,
     broken: broken.filter((p) => doors.includes(p)),
     damage: Object.fromEntries(
       doors.filter((p) => damage[p]).map((p) => [p, damage[p]]),
@@ -311,6 +322,12 @@ export function view(g: Game, id: number) {
 }
 export type View = ReturnType<typeof view>;
 
+function braceDoor(g: Game, id: number) {
+  const d = adjacentDoor(g, id);
+  return d >= 0 && !g.map[d] && !g.locks.includes(d) && !g.braces.includes(d)
+    ? d
+    : -1;
+}
 function interaction(g: Game, id: number) {
   const a = g.players[id];
   if (a.trapped) return { label: "等待救援" };
@@ -407,6 +424,13 @@ export function act(
       a.cool = 32;
     }
     if (id === 2) {
+      const door = braceDoor(g, id);
+      if (door >= 0) {
+        g.braces.push(door);
+        a.cool = 20;
+        noise(g, door, 4);
+        return;
+      }
       noise(g, a.pos, 10);
       g.traps = g.traps.filter((p) => distance(a.pos, p) > 4);
       a.cool = 20;
@@ -446,7 +470,13 @@ export function act(
         now - m.time < 6000 &&
         (m.id !== id || (m.kind === "echo") !== (key === "echo")),
     );
-    g.marks.push({ id, pos, kind: key, time: now });
+    g.marks.push({
+      id,
+      pos,
+      kind:
+        key === "warn" && id === 3 && g.ai.mode === "hunt" ? "spotted" : key,
+      time: now,
+    });
   }
   if (!g.open && g.pads.every((p) => g.players.some((b) => b.pos === p))) {
     g.open = true;

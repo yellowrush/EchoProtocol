@@ -453,3 +453,15 @@ summary {
 #map.alarm.danger {
   border-color: #ff4235;
 }
+
+details input {
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+  accent-color: var(--role);
+}
+details label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}

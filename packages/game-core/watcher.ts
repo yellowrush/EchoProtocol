@@ -4,6 +4,14 @@ import { width as W } from "../protocol/index.ts";
 const directions = [1, W, -1, -W];
 type Mode =
   "patrol" | "alert" | "investigate" | "hunt" | "search" | "bash" | "rest";
+const profiles = [
+  { name: "输液者", vision: 6, hearing: 0, search: 8, initial: 3.5, max: 4.5 },
+  { name: "执刀者", vision: 4, hearing: 2, search: 10, initial: 3.5, max: 4.5 },
+  { name: "隔离体", vision: 6, hearing: 0, search: 16, initial: 4, max: 5 },
+];
+export function profile(level: number) {
+  return profiles[Math.min(2, Math.floor((level - 1) / 2))];
+}
 export function brain() {
   return {
     mode: "patrol" as Mode,
@@ -27,8 +35,7 @@ function route(g: Game, paths: Map<number, number>, goal: number) {
   }
   return path;
 }
-export function noise(g: Game, p: number, range: number, through = false) {
-  const a = g.ai;
+function pathsTo(g: Game, p: number, range: number, through: boolean) {
   const walk = flood(g.map, p, range);
   let heard = walk;
   if (through && !walk.has(g.eye.pos)) {
@@ -36,6 +43,12 @@ export function noise(g: Game, p: number, range: number, through = false) {
     for (const d of g.doors) map[d] = 1;
     heard = flood(map, p, range);
   }
+  return heard;
+}
+export function noise(g: Game, p: number, range: number, through = false) {
+  const a = g.ai;
+  if (!through) range += profile(g.level).hearing;
+  const heard = pathsTo(g, p, range, through);
   if (!heard.has(g.eye.pos)) return false;
   if (a.door >= 0 || a.mode === "hunt") return true;
   g.lure = route(g, heard, p);
@@ -59,13 +72,13 @@ export function shut(g: Game, door: number) {
   if (g.ai.mode === "hunt" && !g.locks.includes(door)) {
     g.ai.door = door;
     g.ai.mode = "investigate";
-    g.ai.hit = 0;
+    g.ai.hit = g.damage[door] ?? 0;
   }
 }
 function search(g: Game) {
   const a = g.ai;
   a.mode = "search";
-  a.search = 8;
+  a.search = profile(g.level).search;
   a.speed = 0;
   a.door = -1;
   g.lure = [];
@@ -99,10 +112,11 @@ function impact(g: Game) {
   if (--a.wait > 0) return;
   a.wait = 2;
   g.damage[d] = ++a.hit;
-  const open = a.hit >= 3;
+  const open = a.hit >= (g.braces.includes(d) ? 5 : 3);
   if (open) {
     g.map[d] = 1;
     g.broken.push(d);
+    g.braces = g.braces.filter((p) => p !== d);
     delete g.damage[d];
     a.door = -1;
     a.mode = "investigate";
@@ -163,13 +177,18 @@ export function update(
     a.mode = "investigate";
     a.speed = 0;
   }
-  if (!target && exposed >= 0 && a.door < 0 && a.mode !== "investigate") {
+  if (
+    !target &&
+    exposed >= 0 &&
+    a.door < 0 &&
+    (a.mode !== "investigate" || g.players[exposed].watch === 3)
+  ) {
     const b = g.players[exposed];
     e.dir = Math.sign(b.pos - e.pos) * W;
     if (b.watch < 3) return;
     a.mode = "investigate";
     a.speed = 0;
-    g.lure = route(g, flood(g.map, b.pos, g.map.length), b.pos);
+    g.lure = route(g, pathsTo(g, b.pos, g.map.length, true), b.pos);
     return;
   }
   if (a.mode === "bash") {
@@ -195,18 +214,27 @@ export function update(
       return;
     }
   }
+  if (a.mode === "patrol" && g.level >= 5 && g.step % 17 < 2) return;
+  const kind = profile(g.level);
   // Half-second simulation; carry fractional travel across ticks.
   const speed =
     a.mode === "hunt"
       ? a.hunt < 3
-        ? 3.5
-        : 4.5
+        ? kind.initial
+        : kind.max
       : a.mode === "investigate"
         ? 2.5
         : a.mode === "search"
           ? 1.5
           : 2;
-  a.speed += (speed + (g.loaded && a.mode === "hunt" ? 0.5 : 0)) / 2;
+  a.speed +=
+    (speed +
+      (g.loaded && a.mode === "hunt"
+        ? g.level >= 5 && a.target === 1
+          ? 1
+          : 0.5
+        : 0)) /
+    2;
   while (a.speed >= 1) {
     a.speed--;
     if (g.lure.length && !g.map[g.lure[0]]) {

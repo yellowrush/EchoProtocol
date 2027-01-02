@@ -2,7 +2,7 @@
 
 连接 /?room=AB12，四位大写字母或数字，满员、非法、局中加入关闭码 4000。身份取 socket 的房内序号，id 从 0 起。客户端 JSON 最大 256 字节，例如 `{"key":"mark","pos":24}`。位置从零起，y × 37 + x。
 
-start 仅房主且至少两人。up/down/left/right 常规间隔 115ms，被注视时 310ms，use 间隔 180ms，echo 与 warn/mark 分别有 300ms 网络限流。玩法层 ping 共用 6 tick，echo 独立 24 tick。echo 固定脚下，warn/mark 仅接受 3 格内直视通路，省略位置时使用脚下。无效命令忽略。
+start 仅房主且至少两人。up/down/left/right 常规间隔 115ms，被注视时 310ms，持续 5 次判定后 420ms，use 间隔 180ms，echo 与 warn/mark 分别有 300ms 网络限流。玩法层 ping 共用 6 tick，echo 独立 24 tick。echo 固定脚下，warn/mark 仅接受 3 格内直视通路，省略位置时使用脚下。无效命令忽略。
 
 服务端 Packet 包含 room、id、count、seconds，开始后附 game。map 以 1 表示通路。无权查看时 pads/traps 为空数组，cell/core 为 -1。owner=-1 表示无人持有。phase 取 playing/won/lost。marks 每人保留一个普通信号和一个回声，持续约 6 秒。断线无续局。
 
@@ -19,3 +19,5 @@ action 是当前 E 按钮的服务端提示。trapped 为被困状态，caught �
 仅 P2 可发送 echo。P1 的 Q 映射至 skill。windows 为观察窗坐标，peek 为当前窗边视野，light、lightTicks 和 lit 描述光锚位置、剩余半秒数与共享照明区域。alerted 表示声纳本次回声是否被巡目听见，仅在扫描期间反馈给 P2。
 
 方向指令可加 quiet- 前缀，服务端限制静步速度。exposure 是个人窗边暴露进度，intent 只给灵媒，pulseIn 按半秒计。ai 和寻路不下发。
+
+巡目只下发职业可感知的信息，threat 是附近移动声的距离档位。可见门的 damage、braces、broken 分别表示撞击数、加固和损坏。impact 表示撞击声音。P3 仍发 skill，由服务端根据相邻门决定加固或放电。P4 追猎警报由服务端把 warn 转成 spotted。

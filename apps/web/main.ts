@@ -41,7 +41,14 @@ function portrait(name: string, id: number) {
   ctx.clearRect(0, 0, 20, 24);
   sprite(ctx, 0, 0, id, 1, W);
 }
-const input = document.querySelector("input")!;
+const input = document.querySelector<HTMLInputElement>("#home input")!;
+const calm = el("calm") as HTMLInputElement,
+  hush = el("hush") as HTMLInputElement;
+calm.checked = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const vibrate = (ms: number) => {
+  if (!calm.checked) pulse(ms);
+};
+
 input.value = Math.random().toString(36).slice(2, 6).toUpperCase();
 let active = false,
   last = 0;
@@ -214,7 +221,7 @@ function actors(g: View, id: number) {
     if (!ripples.has(k)) {
       ripples.set(k, now);
       const pan = ((w.pos % W) - (g.players[1].pos % W)) / 8;
-      if (w.id === -1) tone(125, pan, 0.024);
+      if (w.id === -1 && !hush.checked) tone(125, pan, 0.024);
       else if (w.id >= 0) footstep(pan, w.id === id ? 0.115 : 0.075);
     }
     return { ...w, time: ripples.get(k)! };
@@ -296,7 +303,11 @@ function actors(g: View, id: number) {
       c.strokeStyle = w.id <= -2 ? "#ffcd59" : w.id < 0 ? "#ff665f" : "#6adfff";
       c.lineWidth = 1.5;
       c.globalAlpha = 1 - t;
-      for (const r of w.id <= -2 ? [6, 12, 18] : [5, 10]) {
+      for (const r of w.id === -4
+        ? [8, 15, 22, 30]
+        : w.id <= -2
+          ? [6, 12, 18]
+          : [5, 10]) {
         c.beginPath();
         c.arc(x + 12, y + 12, r + 18 * t, 0, Math.PI * 2);
         c.stroke();
@@ -385,6 +396,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     landmarks.clear();
     ripples.clear();
     noticeUntil = 0;
+    notice("本层巡目 · " + g.watcherName);
   }
   targets = g.targets;
   quiet = !!me.ping;
@@ -394,7 +406,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   for (const [key, label, delay] of [
     ["echo", id === 0 ? "Q 光锚" : "Q 回声", id === 0 ? me.cool : me.echo],
     ["mark", "F 标记", me.ping],
-    ["warn", "R 警告", me.ping],
+    ["warn", g.intent === "hunt" ? "R 追猎警报" : "R 警告", me.ping],
   ] as const) {
     const btn = document.querySelector<HTMLButtonElement>(
       '[data-key="' + key + '"]',
@@ -421,9 +433,18 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     if (sound.id > lastSound) {
       lastSound = sound.id;
       if (sound.impact) {
-        tone(66, 0, 0.13);
-        footstep(0, 0.32);
-        pulse(80);
+        if (!hush.checked) tone(66, 0, 0.13);
+        if (!hush.checked) footstep(0, 0.32);
+        vibrate(80);
+        if (!calm.checked && g.doors.includes(sound.pos))
+          screen.animate(
+            [
+              { transform: "translateX(-2px)" },
+              { transform: "translateX(2px)" },
+              { transform: "none" },
+            ],
+            { duration: 140 },
+          );
         notice(sound.open ? "门被撞坏，无法关门！" : "巡目正在撞门！");
         if (!sound.open) continue;
       }
@@ -434,11 +455,7 @@ function render({ room, id, count, seconds, game: g }: Packet) {
         slides.set(sound.pos, { start: performance.now(), open: sound.open });
       doorSound(sound.open, ((sound.pos % W) - (me.pos % W)) / 6);
       if (!sound.impact)
-        notice(
-          sound.open
-            ? "听见开门声 · 6 步内可引怪"
-            : "听见关门声 · 6 步内可引怪",
-        );
+        notice(sound.open ? "听见开门声 · 小心引怪" : "听见关门声 · 小心引怪");
     }
   if (
     previous?.level === g.level &&
@@ -466,8 +483,12 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       ? "⚠ 重度减速！立即切断视线"
       : "⚠ 被注视！快绕到掩体后"
     : tips[id];
-  if (changed && g.threat && id !== 1) {
-    tone(80 + g.threat * 9, 0, 0.065 / g.threat);
+  if (changed && g.threat && id !== 1 && !hush.checked) {
+    tone(
+      (g.level < 3 ? 95 : g.level < 5 ? 167 : 64) + g.threat * 6,
+      0,
+      0.065 / g.threat,
+    );
     if (g.threat === 1) footstep(0, 0.12);
   }
   el("sense").textContent =
@@ -511,8 +532,8 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     }[g.intent];
     el("sense").textContent = "灵感 · 巡目" + mood;
     if (previous?.intent !== g.intent) {
-      tone(g.intent === "hunt" ? 79 : 118, 0, 0.05);
-      if (g.intent === "hunt") pulse(110);
+      if (!hush.checked) tone(g.intent === "hunt" ? 79 : 118, 0, 0.05);
+      if (g.intent === "hunt") vibrate(110);
     }
   }
 
@@ -521,16 +542,18 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   skill.textContent = me.cool
     ? Math.ceil(me.cool / 2) + "s"
     : id === 2
-      ? "放电清障"
+      ? g.canBrace
+        ? "加固门"
+        : "放电清障"
       : "遮蔽巡目";
   skill.title = "空格释放职业技能";
   if (previous && previous.level === g.level) {
     if (previous.players[id].hp > me.hp) {
       tone(90);
-      pulse(160);
+      vibrate(160);
     } else if (danger && (changed || !previous.beam.includes(me.pos))) {
       tone(240);
-      pulse(60);
+      vibrate(60);
     } else if (
       id === 3 &&
       changed &&
@@ -538,12 +561,12 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       !e.blind &&
       g.step % (d < 5 ? 1 : d < 10 ? 2 : 4) === 0
     ) {
-      tone(106, 0, 0.06);
-      pulse(25);
+      if (!hush.checked) tone(106, 0, 0.06);
+      vibrate(25);
     }
     if (me.cool > previous.players[id].cool) {
       tone(id === 2 ? 810 : 310);
-      pulse(85);
+      vibrate(85);
     }
     if (id === 2 && g.traps.length > previous.traps.length) tone(610);
     if (a && g.open && !previous.open) tone(880);
@@ -612,9 +635,22 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       const locked = v === -1 ? f?.locked : g.locks.includes(p);
 
       doorPanel(c, x, y, !!locked && g.keyHolder !== id, v === -1);
+      if (g.braces.includes(p)) {
+        c.fillStyle = colors[2];
+        c.fillRect(x + 1, y + 6, 22, 3);
+        c.fillRect(x + 1, y + 15, 22, 3);
+      }
       if (g.damage[p]) {
+        if (
+          !calm.checked &&
+          g.sounds.some((s) => s.impact && s.pos === p && s.step === g.step)
+        ) {
+          c.fillStyle = "#c5ae94";
+          for (let j = 0; j < 6; j++)
+            c.fillRect(x + 3 * j, y + 19 - (j % 3) * 2, 2, 2);
+        }
         c.fillStyle = "#ff9366";
-        for (let j = 0; j < g.damage[p] * 4; j++)
+        for (let j = 0; j < Math.min(9, g.damage[p] * 3); j++)
           c.fillRect(x + 8 + (j % 3) * 2, y + 3 + j * 2, 3, 2);
       }
       return;
@@ -686,7 +722,29 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     c.fillRect(x, y, 24, 24);
   }
   if (g.loaded) {
-    c.fillStyle = "#ed28121c";
+    c.fillStyle = calm.checked
+      ? "#ed28121c"
+      : g.pulseIn > 13
+        ? "#ed281235"
+        : "#ed28121c";
+    c.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  if (!calm.checked && (danger || g.threat === 1 || g.threat === 2)) {
+    const [cx, cy] = xy(me.pos),
+      shade = c.createRadialGradient(
+        cx + 12,
+        cy + 12,
+        28,
+        cx + 12,
+        cy + 12,
+        138,
+      );
+    shade.addColorStop(0, "#00000000");
+    shade.addColorStop(
+      1,
+      danger ? (g.step % 2 ? "#9c092355" : "#75082140") : "#04072058",
+    );
+    c.fillStyle = shade;
     c.fillRect(0, 0, canvas.width, canvas.height);
   }
   if (g.light >= 0) icon(g.light, "✧", "#cffff1");
@@ -733,13 +791,23 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   for (const m of g.marks) {
     const [x, y] = xy(m.pos);
     c.strokeStyle =
-      m.kind === "warn" ? "#ff5848" : m.kind === "echo" ? "#75dfff" : "#ffe25c";
+      m.kind === "warn" || m.kind === "spotted"
+        ? "#ff5848"
+        : m.kind === "echo"
+          ? "#75dfff"
+          : "#ffe25c";
     c.lineWidth = 2;
     c.beginPath();
     c.arc(x + 12, y + 12, m.kind === "echo" ? 26 : 11, 0, 7);
     c.stroke();
     if (m.time > last) {
-      tone(m.kind === "warn" ? 185 : m.kind === "mark" ? 740 : 440);
+      tone(
+        m.kind === "warn" || m.kind === "spotted"
+          ? 185
+          : m.kind === "mark"
+            ? 740
+            : 440,
+      );
       last = m.time;
     }
   }
@@ -750,7 +818,13 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       ? "P" +
         (m.id + 1) +
         " · " +
-        (m.kind === "warn" ? "警告" : m.kind === "mark" ? "标记" : "回声") +
+        (m.kind === "warn" || m.kind === "spotted"
+          ? m.kind === "spotted"
+            ? "巡目发现队员！"
+            : "警告"
+          : m.kind === "mark"
+            ? "标记"
+            : "回声") +
         " (" +
         (m.pos % W) +
         "," +
