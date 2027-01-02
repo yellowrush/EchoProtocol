@@ -17,7 +17,7 @@ test("shared cabinet search, pit, immobility and partner rescue", async ({
   }
   await a.click("#start");
   await expect(b.locator("#role")).toContainText("声纳");
-  // Seed 1179 puts a stocked cabinet at (1,4) and a pit at (3,4).
+  // Seed 2017 puts a stocked cabinet at (1,4) and a pit at (3,4).
   for (const k of "dsss") {
     await Promise.all([a, b].map((page) => page.keyboard.press(k)));
     await a.waitForTimeout(200);
@@ -27,6 +27,7 @@ test("shared cabinet search, pit, immobility and partner rescue", async ({
   await expect(b.locator("#ward")).toContainText("急救包 ×1");
   await a.keyboard.press("d");
   await expect(a.locator("#task")).toContainText("陷入");
+  await expect(b.locator("#team")).toContainText("P1 (3,4) ♥3");
   await expect(b.locator(".primary")).toContainText("拉起 P1");
   await a.waitForTimeout(240);
   await a.keyboard.press("a");

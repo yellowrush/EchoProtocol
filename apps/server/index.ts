@@ -1,7 +1,13 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { WebSocketServer, type WebSocket } from "ws";
-import { create, act, view, tick } from "../../packages/game-core/game.ts";
+import {
+  create,
+  act,
+  moveDelay,
+  view,
+  tick,
+} from "../../packages/game-core/game.ts";
 import { commands, signals } from "../../packages/protocol/index.ts";
 const http = createServer(async (req, res) => {
   const path = req.url!.split("?")[0];
@@ -114,7 +120,7 @@ server.on("connection", (ws, req) => {
           useAt = now + 180;
         } else {
           if (now < next) return;
-          next = now + 115;
+          next = now + moveDelay(r.game, id);
         }
       }
       act(r.game, id, key, msg.pos, now);

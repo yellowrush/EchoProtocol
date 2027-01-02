@@ -1,7 +1,9 @@
-import { dirs } from "../protocol/index.ts";
+import { dirs, height, mid } from "../protocol/index.ts";
 import { flood } from "./perception.ts";
 const W = dirs.down;
 const decor = {
+  护士站: ["monitor", "cart", "screen", "monitor"],
+  检验科: ["monitor", "iv", "cart", "screen"],
   急诊区: ["monitor", "bed", "iv", "cabinet"],
   住院部: ["bed", "iv", "bed", "monitor"],
   药房: ["cabinet", "cabinet", "cart", "cabinet"],
@@ -11,7 +13,7 @@ const decor = {
 };
 export type Fixture = (typeof decor)[keyof typeof decor][number];
 export function hospital(rand: (n: number) => number) {
-  const map = Array<number>(W * 17).fill(0),
+  const map = Array<number>(W * height).fill(0),
     zones = Array<string>(map.length).fill("");
   const props: { pos: number; kind: Fixture }[] = [],
     doors: number[] = [],
@@ -24,59 +26,78 @@ export function hospital(rand: (n: number) => number) {
     map[p] = 0;
     props.push({ pos: p, kind });
   }
-  for (let y = 7; y <= 9; y++)
-    for (let x = 1; x <= 21; x++) floor(y * W + x, "转运走廊");
-  const names = Object.keys(decor) as (keyof typeof decor)[];
-  for (let row = 0; row < 2; row++) {
-    const edges = [0, 7 + rand(2), 14 + rand(2), 22],
-      top = row ? 11 : 1;
-    for (let col = 0; col < 3; col++) {
-      const l = edges[col] + 1,
-        r = edges[col + 1] - 1;
-      const name = names.splice(row || col ? rand(names.length) : 0, 1)[0];
-      for (let y = top; y < top + 5; y++)
-        for (let x = l; x <= r; x++) floor(y * W + x, name);
-      const door = (row ? 10 : 6) * W + l + 1 + rand(r - l - 1);
-      floor(door, name);
-      doors.push(door);
+
+  for (let y = mid - 1; y <= mid + 1; y++)
+    for (let x = 1; x < W - 1; x++) floor(y * W + x, "转运走廊");
+  const names = Object.keys(decor).filter(
+    (k) => k !== "急诊区",
+  ) as (keyof typeof decor)[];
+  const sideDoors = new Set<number>();
+  const door = (p: number, name: string) => {
+    floor(p, name);
+    doors.push(p);
+  };
+  // Each wing is mirrored about the transfer corridor. Local v increases toward it.
+  for (let row = 0; row < 2; row++)
+    for (let col = 0; col < 4; col++) {
+      const name =
+        row || col ? names.splice(rand(names.length), 1)[0] : "急诊区";
+      const at = (u: number, v: number) =>
+        (row ? height - 2 - v : v + 1) * W + 1 + col * 9 + u;
+      const annex =
+        name === "急诊区" || name === "住院部"
+          ? "卫生间"
+          : name === "护士站"
+            ? "清洁间"
+            : name === "隔离病房"
+              ? "消毒间"
+              : "";
+      const notch = annex ? 4 : 2 + rand(3),
+        depth = annex ? 4 : 2 + rand(3);
+      for (let v = 0; v < 9; v++)
+        for (let u = 0; u < 8; u++) {
+          if (u >= 8 - notch && v < depth) continue;
+          if (v >= 7 && u === 7 && col % 2) continue;
+          floor(at(u, v), name);
+        }
+      door(at(1 + rand(5), 9), name);
+      if (annex) {
+        for (let v = 0; v < 3; v++)
+          for (let u = 5; u < 8; u++) floor(at(u, v), annex);
+        door(at(6, 3), annex);
+        furniture(at(5, 0), annex === "卫生间" ? "toilet" : "cart");
+        furniture(at(7, 1), "sink");
+      }
       if (
         col &&
         name !== "手术室" &&
-        zones[(top + 2) * W + l - 2] !== "手术室" &&
+        zones[at(-2, 4)] !== "手术室" &&
         rand(3)
       ) {
-        const side = (top + 2) * W + l - 1;
-        floor(side, name);
-        doors.push(side);
+        const p = at(-1, 4);
+        door(p, name);
+        sideDoors.add(p);
       }
-      const wall = row ? top + 4 : top;
-      const slots = [
-        wall * W + r - 1,
-        (top + 2) * W + r - 1,
-        (top + 1) * W + r - 1,
-        (top + 3) * W + l,
-      ];
+      // Short privacy walls form a recessed treatment bay.
+      for (let u = 5 + rand(2); u <= 7; u++) map[at(u, 6)] = 0;
+      const slots = [at(3, 0), at(4, 5), at(7, 5), at(0, 3)];
       slots.forEach((p, i) => furniture(p, decor[name][i]));
     }
-  }
   // Blocked aisles leave cover without cutting off the only safe route.
   // Require safe routes even without optional side doors.
-  const sideDoors = new Set(
-    doors.filter((p) => ![6, 10].includes(Math.floor(p / W))),
-  );
   const connected = () => {
     const safe = map.map((v, i) =>
       traps.includes(i) || sideDoors.has(i) ? 0 : v,
     );
     return flood(safe, W + 1, safe.length).size === safe.filter(Boolean).length;
   };
-  for (const x of [4, 10, 17]) {
-    const p = (rand(2) ? 7 : 9) * W + x + rand(3);
+  for (const x of [4, 10, 17, 24, 31]) {
+    const p = (rand(2) ? mid - 1 : mid + 1) * W + x + rand(3);
     map[p] = 0;
     if (connected()) furniture(p, "cart");
     else map[p] = 1;
   }
-  for (let i = 0; i < 40 && traps.length < 7; i++) {
+  for (let i = 0; i < 80 && traps.length < 13; i++) {
     const p = rand(map.length);
     if (
       !map[p] ||
@@ -110,7 +131,7 @@ export function hospital(rand: (n: number) => number) {
     reserved.add(p);
     return p;
   }
-  const spawn = 8 * W + 11 + rand(11);
+  const spawn = mid * W + 14 + rand(21);
   reserved.add(spawn);
   const t = traps.indexOf(spawn);
   if (t >= 0) traps.splice(t, 1);

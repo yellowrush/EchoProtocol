@@ -5,7 +5,7 @@ export default async function setup() {
       ...process.env,
       PORT: "3198",
       NODE_ENV: "test",
-      ECHO_TEST_SEED: "1179",
+      ECHO_TEST_SEED: "2017",
     },
     stdio: ["ignore", "pipe", "inherit"],
   });

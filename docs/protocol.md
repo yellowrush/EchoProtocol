@@ -1,8 +1,8 @@
 # WebSocket v1
 
-连接 /?room=AB12，四位大写字母或数字，满员、非法、局中加入关闭码 4000。身份取 socket 的房内序号，id 从 0 起。客户端 JSON 最大 256 字节，例如 `{"key":"mark","pos":24}`。位置从零起，y × 23 + x。
+连接 /?room=AB12，四位大写字母或数字，满员、非法、局中加入关闭码 4000。身份取 socket 的房内序号，id 从 0 起。客户端 JSON 最大 256 字节，例如 `{"key":"mark","pos":24}`。位置从零起，y × 37 + x。
 
-start 仅房主且至少两人。up/down/left/right 间隔 115ms，use 间隔 180ms，echo 与 warn/mark 分别有 300ms 网络限流。玩法层 ping 共用 6 tick，echo 独立 24 tick。echo 固定脚下，warn/mark 仅接受 3 格内直视通路，省略位置时使用脚下。无效命令忽略。
+start 仅房主且至少两人。up/down/left/right 常规间隔 115ms，被注视时 310ms，use 间隔 180ms，echo 与 warn/mark 分别有 300ms 网络限流。玩法层 ping 共用 6 tick，echo 独立 24 tick。echo 固定脚下，warn/mark 仅接受 3 格内直视通路，省略位置时使用脚下。无效命令忽略。
 
 服务端 Packet 包含 room、id、count、seconds，开始后附 game。map 以 1 表示通路。无权查看时 pads/traps 为空数组，cell/core 为 -1。owner=-1 表示无人持有。phase 取 playing/won/lost。marks 每人保留一个普通信号和一个回声，持续约 6 秒。断线无续局。
 
@@ -13,4 +13,4 @@ zones 为按格裁剪的科室名，未知位置为空字符串。props、search
 
 所有交互使用 {"key":"use"}，180ms 限流，服务器验证邻接、通行权、占用和门冷却。nearbyDoor 为服务端选定的相邻门格，无门时为 -1。doors 包括直视、视野边沿和回声触及的门，map 值 0 关闭、1 开启。locks 为可见钥匙门，busy 为冷却中的可见门。key 为可见钥匙格或 -1，keyHolder 为持钥匙者的玩家下标，-1 表示无人持有。sounds 仅发送到事件发生时听见的客户端，包含 id、pos、open、step，按楼层及 id 去重。
 
-action 是当前 E 按钮的服务端提示。trapped 为陷落状态，facing 为最后移动方向的格偏移。meds 是共享包数量，搜到前不发送藏匿位置。waves 的 id 为 -1 巡目、-2 开门、-3 关门，非负为玩家下标。
+action 是当前 E 按钮的服务端提示。trapped 为被困状态，caught 为巡目捕获标记，facing 为最后移动方向的格偏移。meds 是共享包数量，搜到前不发送藏匿位置。waves 的 id 为 -1 巡目、-2 开门、-3 关门，非负为玩家下标。

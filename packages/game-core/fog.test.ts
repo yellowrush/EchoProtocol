@@ -53,7 +53,7 @@ test("echo follows corridors, samples a threat, attracts it, then fades", () => 
   g.players[1].pos = p;
   tick(g);
   tick(g);
-  expect(g.eye.pos).toBe(corner - W);
+  expect(g.eye.pos).toBe(corner - 2 * W);
   expect(view(g, 0).returnPos).toBe(corner);
   for (let i = 0; i < 2; i++) tick(g);
   expect(view(g, 0).map[corner]).toBe(-1);
