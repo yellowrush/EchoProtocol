@@ -120,7 +120,9 @@ server.on("connection", (ws, req) => {
           useAt = now + 180;
         } else {
           if (now < next) return;
-          next = now + moveDelay(r.game, id);
+          next =
+            now +
+            Math.max(moveDelay(r.game, id), key.startsWith("quiet-") ? 290 : 0);
         }
       }
       act(r.game, id, key, msg.pos, now);

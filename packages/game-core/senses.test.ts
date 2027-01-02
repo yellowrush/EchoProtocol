@@ -16,7 +16,7 @@ test("four roles and private movement traces", () => {
   act(g, 2, "use");
   expect(g.owner).toBe(-1);
 });
-test("walls break sight, sustained gaze hurts and spirit blinds", () => {
+test("walls break sight, contact hurts and spirit blinds", () => {
   const g = create(4, 9),
     p = 6 * W + 6;
   g.eye.pos = p;
@@ -55,13 +55,14 @@ test("patrol makes short-lived sound and the wall breaks a lock", () => {
   g.eye.pos = 5 * W + 4;
   g.eye.dir = 1;
   g.map[g.eye.pos + 1] = 1;
-  g.players[0].pos = g.eye.pos + 1;
+  g.map[g.eye.pos + 2] = 1;
+  g.players[0].pos = g.eye.pos + 2;
   tick(g);
   expect(g.players[0].gaze).toBe(1);
   g.players[0].pos = W + 1;
   tick(g);
   expect(g.players[0].gaze).toBe(0);
-  g.players[1].pos = g.eye.pos;
+  g.players[1].pos = g.eye.pos - 1;
   expect(view(g, 1).waves.some((w) => w.id === -1)).toBe(true);
   act(g, 1, "skill");
   expect(g.eye.blind).toBe(0);

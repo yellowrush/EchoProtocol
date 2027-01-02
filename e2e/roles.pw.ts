@@ -24,8 +24,18 @@ test("four distinct perspectives and ability feedback", async ({ browser }) => {
     if (process.env.PREVIEW)
       await page.screenshot({ path: "../work/role" + i + ".png" });
   }
-  await pages[2].keyboard.press("Space");
-  await expect(pages[2].locator("#ability")).toBeDisabled();
+  const engineer = pages[2];
+  for (const k of "dssssssss") {
+    await engineer.keyboard.press(k);
+    await engineer.waitForTimeout(190);
+  }
+  await expect(engineer.locator("#ability")).toHaveText("加固门");
+  await engineer.keyboard.press("Space");
+  await expect(engineer.locator("#ability")).toBeDisabled();
+  await expect(engineer.locator(".primary")).toContainText("开门");
+  if (process.env.PREVIEW)
+    await engineer.screenshot({ path: "../work/brace11.png" });
+
   await pages[3].locator("#ability").tap();
   await expect(pages[0].locator("#sense")).toContainText("巡目闭眼");
   expect(errors).toEqual([]);

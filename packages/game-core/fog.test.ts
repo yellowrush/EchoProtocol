@@ -38,6 +38,7 @@ test("direct vision and distance required, warn and mark share budget", () => {
 test("echo follows corridors, samples a threat, attracts it, then fades", () => {
   const g = maze();
   g.players.reverse();
+  g.players[0].pos = p;
   act(g, 1, "echo", corner);
   act(g, 1, "echo");
   const s = view(g, 1);
