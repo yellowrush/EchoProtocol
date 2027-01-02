@@ -20,6 +20,9 @@ export function create(n: number, seed: number, level = 1) {
       blind: 0,
     },
     step: 0,
+    light: -1,
+    lightTicks: 0,
+    alerted: false,
     lure: [] as number[],
     soundId: 0,
     sounds: [] as {
@@ -66,7 +69,8 @@ function investigate(g: Game, paths: Map<number, number>, source: number) {
   let p = g.eye.pos;
   while (p !== source) {
     p = paths.get(p)!;
-    if (g.map[p]) g.lure.push(p);
+    if (!g.map[p]) break;
+    g.lure.push(p);
   }
 }
 function adjacentDoor(g: Game, id: number) {
@@ -110,10 +114,12 @@ function toggleDoor(g: Game, id: number, target?: number) {
   g.sounds.push({ id: ++g.soundId, pos: p, open, step: g.step, listeners });
 }
 function sight(g: Game) {
-  const { pos, dir, blind } = g.eye;
-  if (blind) return [];
-
+  return g.eye.blind ? [] : cone(g, g.eye.pos, g.eye.dir);
+}
+function cone(g: Game, pos: number, dir: number) {
   const ray = [pos];
+  const from = g.map[pos] ? pos : pos + dir;
+  if (!g.map[from]) return ray;
   const dx = Math.abs(dir) === 1 ? dir : 0,
     dy = Math.trunc(dir / W);
   for (let depth = 1; depth <= 6; depth++)
@@ -122,7 +128,8 @@ function sight(g: Game) {
         y = Math.floor(pos / W) + depth * dy + side * dx;
       if (x < 1 || x >= W - 1 || y < 1 || y >= H - 1) continue;
       const p = y * W + x;
-      if (g.map[p] && visible(g.map, pos, p, 6)) ray.push(p);
+      if (g.map[p] && distance(pos, p) <= 6 && visible(g.map, from, p, 6))
+        ray.push(p);
     }
   return ray;
 }
@@ -143,6 +150,7 @@ function immobilize(g: Game, a: Game["players"][number], caught: boolean) {
 export function tick(g: Game) {
   if (g.phase !== "playing") return;
   g.step++;
+  if (g.lightTicks && !--g.lightTicks) g.light = -1;
   g.sounds = g.sounds.filter((s) => g.step - s.step < 3);
   g.waves = g.waves.filter((w) => g.step - w.step < 3);
   const e = g.eye,
@@ -170,7 +178,17 @@ export function tick(g: Game) {
     e.blind--;
     return;
   }
-  if (locked) return;
+
+  let pursuing = -1;
+  if (locked) {
+    const target = g.players
+      .filter((a) => !a.trapped && ray.includes(a.pos))
+      .sort((a, b) => distance(a.pos, e.pos) - distance(b.pos, e.pos))[0];
+    if (!target || target.pos === e.pos) return;
+    pursuing = target.pos;
+    investigate(g, flood(g.map, target.pos, 12), target.pos);
+    if (g.lure.length <= 1) return;
+  }
   const directions = [1, W, -1, -W];
   const options = directions.filter(
     (d) => g.map[e.pos + d] && e.pos + d !== W + 1,
@@ -178,15 +196,29 @@ export function tick(g: Game) {
   const forward = options.filter((d) => d !== -e.dir);
   const choices = forward.length ? forward : options;
   if (!choices.length) return;
+  if (g.lure.length && !g.map[g.lure[0]]) g.lure = [];
   if (g.lure.length) e.dir = g.lure.shift()! - e.pos;
   else e.dir = choices[(g.step + e.pos) % choices.length];
   e.pos += e.dir;
+  if (pursuing >= 0) {
+    const dx = (pursuing % W) - (e.pos % W),
+      dy = Math.floor(pursuing / W) - Math.floor(e.pos / W);
+    e.dir = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : W * Math.sign(dy);
+  }
   ripple(g, -1, e.pos);
 }
 
 export function view(g: Game, id: number) {
   const me = g.players[id];
-  const sees = (p: number) => visible(g.map, me.pos, p, id === 0 ? 6 : 3);
+
+  const pane = g.windows.find((p) => Math.abs(p - me.pos) === W);
+  const peek = pane === undefined ? [] : cone(g, pane, pane - me.pos).slice(1);
+  const lit = g.lightTicks
+    ? g.map.flatMap((_, p) => (visible(g.map, g.light, p, 5) ? [p] : []))
+    : [];
+  const extra = new Set([...peek, ...lit]);
+  const sees = (p: number) =>
+    extra.has(p) || visible(g.map, me.pos, p, id === 0 ? 6 : 3);
   // Visible flooring exposes its bordering masonry, never objects beyond it.
   const surfaces = new Set<number>();
   const fixtures = new Set([...g.doors, ...g.props.map((o) => o.pos)]);
@@ -214,6 +246,10 @@ export function view(g: Game, id: number) {
     g;
   return {
     ...state,
+    windows: g.windows.filter((p) => sees(p) || surfaces.has(p)),
+    peek,
+    lit,
+    alerted: id === 1 && me.echo > 18 && g.alerted,
     role: roles[id],
     zones: g.zones.map((z, p) => (sees(p) ? z : "")),
     props: g.props.filter((o) => sees(o.pos)),
@@ -228,7 +264,7 @@ export function view(g: Game, id: number) {
       .filter((s) => s.listeners.includes(id))
       .map(({ listeners, ...event }) => event),
     targets: g.map.flatMap((v, p) =>
-      v && distance(me.pos, p) <= 3 && sees(p) ? [p] : [],
+      v && visible(g.map, me.pos, p, 3) ? [p] : [],
     ),
     map: g.map.map((v, p) => (sensed(p) || surfaces.has(p) ? v : -1)),
     players: g.players.map(({ scan, returnPos, ...a }, i) => ({
@@ -248,12 +284,12 @@ export function view(g: Game, id: number) {
       : [],
     traps:
       id === 1
-        ? g.traps.filter(sensed)
+        ? g.traps.filter((p) => scan.has(p))
         : id === 2
           ? g.traps.filter((p) => distance(p, me.pos) <= 4)
           : [],
-    pads: id === 0 ? g.pads.filter(sensed) : [],
-    cell: id === 0 && sensed(g.cell) ? g.cell : -1,
+    pads: g.pads.filter((p) => (id === 0 ? sensed(p) : lit.includes(p))),
+    cell: (id === 0 && sensed(g.cell)) || lit.includes(g.cell) ? g.cell : -1,
     core: id === 1 && sensed(g.core) ? g.core : -1,
     exit: sensed(g.exit) ? g.exit : -1,
   };
@@ -334,6 +370,11 @@ export function act(
     }
   }
   if (key === "skill" && !a.cool) {
+    if (id === 0) {
+      g.light = a.pos;
+      g.lightTicks = 8;
+      a.cool = 32;
+    }
     if (id === 2) {
       g.traps = g.traps.filter((p) => distance(a.pos, p) > 4);
       a.cool = 20;
@@ -348,17 +389,20 @@ export function act(
   if (signals.includes(key)) {
     let pos = a.pos;
     if (key === "echo") {
-      if (a.echo) return;
-      const paths = flood(
-        g.map,
-        a.pos,
-        id === 1 ? 10 : 7,
-        id === 1 ? g.doors : undefined,
-      );
+      if (id !== 1 || a.echo) return;
+      const paths = flood(g.map, a.pos, 10, g.doors);
       a.echo = 24;
       a.scan = [...paths.keys()];
       a.returnPos = paths.has(g.eye.pos) ? g.eye.pos : -1;
-      investigate(g, paths, a.pos);
+      // Strong pulse reaches through doors, but navigation stops on the near side.
+      const soundMap = g.map.slice();
+      for (const d of g.doors) soundMap[d] = 1;
+      const heard = flood(soundMap, a.pos, 14);
+      g.alerted = heard.has(g.eye.pos);
+      if (g.alerted) {
+        const walk = flood(g.map, a.pos, 14);
+        investigate(g, walk.has(g.eye.pos) ? walk : heard, a.pos);
+      }
     } else {
       if (a.ping) return;
       if (target !== undefined) {

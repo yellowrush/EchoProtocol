@@ -26,7 +26,9 @@ test("two isolated clients", async ({ browser }) => {
   if (process.env.PREVIEW) await a.screenshot({ path: "../work/fog.png" });
   await a.keyboard.press("q");
   await expect(a.locator("[data-key=echo]")).toBeDisabled();
-  await expect(a.locator("#sense")).toContainText("回声探路");
+  await expect(b.locator("#sense")).toContainText("光锚");
+  await b.keyboard.press("q");
+  await expect(b.locator("#sense")).toContainText("回声探路");
   await expect(b.locator("#signal")).toContainText("回声");
   if (process.env.PREVIEW) await a.screenshot({ path: "../work/echo.png" });
   await a.keyboard.press("d");

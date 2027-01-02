@@ -138,7 +138,22 @@ export function hospital(rand: (n: number) => number) {
   const key = pick("药房");
   const locks = doors.filter((p) => zones[p] === "手术室");
   for (const p of doors) map[p] = 0;
+
+  const windows: number[] = [];
+  for (const y of [mid - 2, mid + 2])
+    for (let col = 0; col < 4; col++) {
+      const candidates = [3, 5, 2, 6, 4, 7].map((x) => y * W + col * 9 + x);
+      const pane = candidates.find(
+        (p) =>
+          !map[p] &&
+          map[p - W] &&
+          map[p + W] &&
+          !doors.some((d) => Math.abs(p - d) < 2),
+      );
+      if (pane !== undefined) windows.push(pane);
+    }
   return {
+    windows,
     key,
     locks,
     keyHolder: -1,

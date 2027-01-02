@@ -50,6 +50,15 @@ test("players on two devices share a door and hear both changes", async ({
   await expect(a.locator(".primary")).toContainText("关门");
   await b.keyboard.press("s");
   await expect(a.locator("#team")).toContainText("P2 (" + x + ",10)");
+  await b.waitForTimeout(200);
+  for (const k of "wddd") {
+    await b.keyboard.press(k);
+    await b.waitForTimeout(220);
+  }
+  await expect(b.locator("#sense")).toContainText("窗边观察");
+  if (process.env.PREVIEW) await b.screenshot({ path: "../work/window.png" });
+  await b.keyboard.press("w");
+  await expect(b.locator("#sense")).not.toContainText("窗边观察");
   expect(errors).toEqual([]);
   await a.close();
   await b.close();

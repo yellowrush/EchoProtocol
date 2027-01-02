@@ -67,14 +67,15 @@ let overview = false,
   topRow = 0,
   cols = 13,
   rows = 10,
-  focus = 0;
+  cameraX = 0,
+  cameraY = 0;
 const slides = new Map<number, { start: number; open: boolean }>();
 let slideFrame = 0;
 function present() {
   cols = overview ? W : 13;
   rows = overview ? H : 10;
-  left = Math.max(0, Math.min(W - cols, (focus % W) - 6));
-  topRow = Math.max(0, Math.min(H - rows, Math.floor(focus / W) - 5));
+  left = Math.max(0, Math.min(W - cols, cameraX / 24 - 6));
+  topRow = Math.max(0, Math.min(H - rows, cameraY / 24 - 5));
   screenCtx.drawImage(
     canvas,
     left * 24,
@@ -115,14 +116,14 @@ el("zoom").onclick = () => {
 };
 const fittings = new Map<
   number,
-  { zone: string; kind: string; door: boolean; locked: boolean }
+  { zone: string; kind: string; door: boolean; pane: boolean; locked: boolean }
 >();
 let lastSound = 0;
 const useBtn = document.querySelector<HTMLButtonElement>('[data-key="use"]')!;
 const skill = el("ability") as HTMLButtonElement;
 const tips = [
-  "夜视 · 直视 6 格，标出双板和电池",
-  "听振 · 蓝环脚步 · 红环巡目 · 金环门声",
+  "夜视 · Q 放光锚，共享视野与踏板、电池",
+  "听振 · Q 探陷阱 · 蓝环脚步 · 红环巡目 · 金环门声",
   "电感 · 虚线内红刺可放电清除",
   "灵感 · 5 格内感知巡目，心跳越急距离越近",
 ];
@@ -143,7 +144,38 @@ base.width = canvas.width;
 base.height = canvas.height;
 const ripples = new Map<string, number>();
 
-const moves = new Map<number, { from: number; start: number; sign: number }>();
+const moves = new Map<
+  number,
+  { x: number; y: number; start: number; duration: number; sign: number }
+>();
+function sample(i: number, pos: number) {
+  const m = moves.get(i),
+    [x, y] = xy(pos);
+  if (!m) return { x, y, t: 1 };
+  const t = Math.min(1, (performance.now() - m.start) / m.duration);
+  return { x: m.x + (x - m.x) * t, y: m.y + (y - m.y) * t, t };
+}
+function move(i: number, from: number, to: number, duration: number) {
+  if (from === to) return;
+  if (
+    from < 0 ||
+    to < 0 ||
+    distance(from, to) !== 1 ||
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    moves.delete(i);
+    return;
+  }
+  const { x, y } = sample(i, from);
+  moves.set(i, {
+    x,
+    y,
+    start: performance.now(),
+    duration,
+    sign: -(moves.get(i)?.sign ?? 1),
+  });
+}
+
 function actors(g: View, id: number) {
   base.getContext("2d")!.drawImage(canvas, 0, 0);
   const now = performance.now();
@@ -162,16 +194,46 @@ function actors(g: View, id: number) {
     c.drawImage(base, 0, 0);
 
     let more = false;
+    const e = g.eye;
+    if (e) {
+      const { x, y, t } = sample(-1, e.pos);
+      more = t < 1;
+      c.save();
+      c.translate(x + 12, y + 12);
+      c.shadowColor = e.blind ? "#7891aa" : "#ff3523";
+      c.shadowBlur = 9;
+      c.fillStyle = e.blind ? "#8799ac" : "#ff483c";
+      for (let i = -3; i <= 3; i++)
+        c.fillRect(-11 + Math.abs(i) * 2, i * 3 - 1, 22 - Math.abs(i) * 4, 3);
+      c.shadowBlur = 0;
+      c.fillStyle = "#230d23";
+      c.fillRect(-9, -5, 18, 10);
+      if (!e.blind) {
+        c.translate(
+          Math.abs(e.dir) === 1 ? 4 * e.dir : 0,
+          Math.trunc(e.dir / W) * 3,
+        );
+        c.fillStyle = "#ffe797";
+        c.fillRect(-3, -5, 6, 10);
+        c.fillStyle = "#fff";
+        c.fillRect(-3, -4, 3, 3);
+      } else {
+        c.fillStyle = "#91a9bd";
+        c.fillRect(-9, 0, 18, 2);
+      }
+      c.restore();
+    }
+
     g.players.forEach((_, offset) => {
       const i = (id + 1 + offset) % g.players.length,
         b = g.players[i];
       if (b.pos < 0) return;
       const move = moves.get(i);
-      const t = move ? Math.min(1, (performance.now() - move.start) / 145) : 1;
-      const [tx, ty] = xy(b.pos),
-        [fx, fy] = xy(move?.from ?? b.pos);
-      const x = Math.round(fx + (tx - fx) * t),
-        y = Math.round(fy + (ty - fy) * t);
+      const { x, y, t } = sample(i, b.pos);
+      if (i === id) {
+        cameraX = x;
+        cameraY = y;
+      }
       if (t < 1) more = true;
       const stride = t < 0.15 || t >= 0.9 ? 0 : move!.sign;
       if (b.trapped) {
@@ -307,8 +369,11 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   }
   targets = g.targets;
   quiet = !!me.ping;
+  const qBtn = document.querySelector<HTMLButtonElement>('[data-key="echo"]')!;
+  qBtn.hidden = id > 1;
+  qBtn.dataset.role = String(id);
   for (const [key, label, delay] of [
-    ["echo", "Q 回声", me.echo],
+    ["echo", id === 0 ? "Q 光锚" : "Q 回声", id === 0 ? me.cool : me.echo],
     ["mark", "F 标记", me.ping],
     ["warn", "R 警告", me.ping],
   ] as const) {
@@ -322,7 +387,6 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   }
 
   if (g.keyHolder < 0) el("task").textContent += " 药房取钥匙。";
-  focus = me.pos;
 
   useBtn.textContent = "E " + g.action;
   useBtn.disabled =
@@ -330,8 +394,8 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     (["开门", "关门"].includes(g.action) && g.busy.includes(g.nearbyDoor));
   if (me.trapped)
     el("task").textContent = me.caught
-      ? "你被巡目抓住！用 Q 呼救，队友靠近按 E 解救。"
-      : "你陷入了地坑！用 Q 呼叫队友，等队友靠近按 E 拉起。";
+      ? "你被巡目抓住！用 R 呼救，队友靠近按 E 解救。"
+      : "你陷入了地坑！用 R 呼叫队友，等队友靠近按 E 拉起。";
   else if (g.players.some((b) => b.trapped))
     el("task").textContent = "队友被困！靠近被困队友按 E 拉起。";
   for (const sound of g.sounds)
@@ -373,8 +437,15 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     (g.scan.length && !danger
       ? g.returnPos >= 0
         ? "⚠ 红叉是残影，巡目已听见！离开发声处"
-        : "回声探路 · 蓝色通道内无巡目回波"
-      : text) + (g.blind ? " · 巡目闭眼 " + Math.ceil(g.blind / 2) + "s" : "");
+        : g.alerted
+          ? "回声探路 · 巡目听到了！"
+          : "回声探路 · 已探测陷阱，巡目未听见"
+      : !danger && g.peek.length
+        ? "窗边观察 · 蓝色扇区可见，玻璃不可穿越"
+        : !danger && g.lightTicks
+          ? "光锚共享照明 · " + Math.ceil(g.lightTicks / 2) + "s"
+          : text) +
+    (g.blind ? " · 巡目闭眼 " + Math.ceil(g.blind / 2) + "s" : "");
   screen.classList.toggle("danger", danger);
   skill.hidden = id < 2;
   skill.disabled = !!me.cool;
@@ -421,20 +492,9 @@ function render({ room, id, count, seconds, game: g }: Packet) {
       if (from === b.pos) return;
       if (id !== 1 && from >= 0 && b.pos >= 0 && distance(from, b.pos) === 1)
         footstep(((b.pos % W) - (me.pos % W)) / 8, id === i ? 0.115 : 0.055);
-      if (
-        from < 0 ||
-        b.pos < 0 ||
-        distance(from, b.pos) !== 1 ||
-        matchMedia("(prefers-reduced-motion: reduce)").matches
-      )
-        moves.delete(i);
-      else
-        moves.set(i, {
-          start: performance.now(),
-          from,
-          sign: -(moves.get(i)?.sign ?? 1),
-        });
+      move(i, from, b.pos, lastView.beam.includes(from) ? 300 : 155);
     });
+    move(-1, lastView.eye?.pos ?? -1, e?.pos ?? -1, 480);
   }
   previous = g;
 
@@ -456,10 +516,24 @@ function render({ room, id, count, seconds, game: g }: Packet) {
         zone: g.zones[p],
         kind: g.props.find((o) => o.pos === p)?.kind || "",
         door: g.doors.includes(p),
+        pane: g.windows.includes(p),
         locked: g.locks.includes(p),
       });
     }
     const f = fittings.get(p);
+    if (g.windows.includes(p) || (v === -1 && f?.pane)) {
+      c.fillStyle = "#0b293c";
+      c.fillRect(x, y, 24, 24);
+      c.fillStyle = v === -1 ? "#39647a" : "#79dcff";
+      c.fillRect(x, y + 3, 24, 3);
+      c.fillRect(x, y + 18, 24, 3);
+      c.fillStyle = "#4286aa";
+      c.fillRect(x + 2, y + 6, 20, 12);
+      c.fillStyle = "#c6f4ff";
+      for (let j = 0; j < 4; j++)
+        c.fillRect(x + 5 + j * 2, y + 13 - j * 2, 3, 2);
+      return;
+    }
     const doorHere = v === -1 ? !!f?.door : g.doors.includes(p);
     if (doorHere && (v === -1 ? memory.get(p) : v) === 0) {
       const locked = v === -1 ? f?.locked : g.locks.includes(p);
@@ -522,6 +596,17 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     }
   }
 
+  for (const p of g.peek) {
+    const [x, y] = xy(p);
+    c.fillStyle = "#60cdff40";
+    c.fillRect(x, y, 24, 24);
+  }
+  for (const p of g.lit) {
+    const [x, y] = xy(p);
+    c.fillStyle = "#71ffd039";
+    c.fillRect(x, y, 24, 24);
+  }
+  if (g.light >= 0) icon(g.light, "✧", "#cffff1");
   const cone = new Set(g.beam);
   for (const p of cone) {
     const [x, y] = xy(p);
@@ -562,33 +647,6 @@ function render({ room, id, count, seconds, game: g }: Packet) {
   icon(g.exit, "⇧", g.loaded ? "#9eff73" : "#577765");
 
   if (g.returnPos >= 0) icon(g.returnPos, "×", "#ff7063");
-  if (e) {
-    const [x, y] = xy(e.pos);
-    c.save();
-    c.translate(x + 12, y + 12);
-    c.shadowColor = e.blind ? "#7891aa" : "#ff3523";
-    c.shadowBlur = 9;
-    c.fillStyle = e.blind ? "#8799ac" : "#ff483c";
-    for (let i = -3; i <= 3; i++)
-      c.fillRect(-11 + Math.abs(i) * 2, i * 3 - 1, 22 - Math.abs(i) * 4, 3);
-    c.shadowBlur = 0;
-    c.fillStyle = "#230d23";
-    c.fillRect(-9, -5, 18, 10);
-    if (!e.blind) {
-      c.translate(
-        Math.abs(e.dir) === 1 ? 4 * e.dir : 0,
-        Math.trunc(e.dir / W) * 3,
-      );
-      c.fillStyle = "#ffe797";
-      c.fillRect(-3, -5, 6, 10);
-      c.fillStyle = "#fff";
-      c.fillRect(-3, -4, 3, 3);
-    } else {
-      c.fillStyle = "#91a9bd";
-      c.fillRect(-9, 0, 18, 2);
-    }
-    c.restore();
-  }
   for (const m of g.marks) {
     const [x, y] = xy(m.pos);
     c.strokeStyle =
@@ -638,9 +696,8 @@ screen.onpointerdown = (e) => {
   const r = screen.getBoundingClientRect();
 
   const p =
-    left +
-    Math.floor(((e.clientX - r.left) * cols) / r.width) +
-    W * (topRow + Math.floor(((e.clientY - r.top) * rows) / r.height));
+    Math.floor(left + ((e.clientX - r.left) * cols) / r.width) +
+    W * Math.floor(topRow + ((e.clientY - r.top) * rows) / r.height);
 
   if (quiet) return notice("信号冷却中");
   if (!targets.includes(p)) return notice("只能标记 3 格内亲眼看见的通路");
@@ -655,8 +712,14 @@ function stop() {
 }
 function press(k: string) {
   if (!active) return;
-  stop();
-
+  if (["up", "down", "left", "right"].includes(k)) stop();
+  if (k === "echo") {
+    const role =
+      document.querySelector<HTMLButtonElement>('[data-key="echo"]')!.dataset
+        .role;
+    if (role === "0") k = "skill";
+    else if (role !== "1") return;
+  }
   send(k);
   if (["up", "down", "left", "right"].includes(k)) {
     held = k;
@@ -695,5 +758,7 @@ document.querySelectorAll<HTMLButtonElement>("[data-key]").forEach((b) => {
     b.setPointerCapture(e.pointerId);
     press(b.dataset.key!);
   };
-  b.onlostpointercapture = stop;
+  b.onlostpointercapture = () => {
+    if (held === b.dataset.key) stop();
+  };
 });

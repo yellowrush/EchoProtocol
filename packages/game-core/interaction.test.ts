@@ -50,8 +50,8 @@ test("all trapped ends the run, solo actions cannot self-rescue", () => {
   const g = create(2, 7);
   g.traps = [W + 2, 2 * W + 1];
   act(g, 0, "right");
-  act(g, 0, "echo");
-  expect(g.marks[0].kind).toBe("echo");
+  act(g, 0, "warn");
+  expect(g.marks[0].kind).toBe("warn");
   act(g, 1, "down");
   expect(g.phase).toBe("lost");
 });
