@@ -14,3 +14,6 @@ zones 为按格裁剪的科室名，未知位置为空字符串。props、search
 所有交互使用 {"key":"use"}，180ms 限流，服务器验证邻接、通行权、占用和门冷却。nearbyDoor 为服务端选定的相邻门格，无门时为 -1。doors 包括直视、视野边沿和回声触及的门，map 值 0 关闭、1 开启。locks 为可见钥匙门，busy 为冷却中的可见门。key 为可见钥匙格或 -1，keyHolder 为持钥匙者的玩家下标，-1 表示无人持有。sounds 仅发送到事件发生时听见的客户端，包含 id、pos、open、step，按楼层及 id 去重。
 
 action 是当前 E 按钮的服务端提示。trapped 为被困状态，caught 为巡目捕获标记，facing 为最后移动方向的格偏移。meds 是共享包数量，搜到前不发送藏匿位置。waves 的 id 为 -1 巡目、-2 开门、-3 关门，非负为玩家下标。
+
+
+仅 P2 可发送 echo。P1 的 Q 映射至 skill。windows 为观察窗坐标，peek 为当前窗边视野，light、lightTicks 和 lit 描述光锚位置、剩余半秒数与共享照明区域。alerted 表示声纳本次回声是否被巡目听见，仅在扫描期间反馈给 P2。

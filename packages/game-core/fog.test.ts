@@ -37,27 +37,28 @@ test("direct vision and distance required, warn and mark share budget", () => {
 });
 test("echo follows corridors, samples a threat, attracts it, then fades", () => {
   const g = maze();
-  act(g, 0, "echo", corner);
-  act(g, 0, "echo");
-  const s = view(g, 0);
+  g.players.reverse();
+  act(g, 1, "echo", corner);
+  act(g, 1, "echo");
+  const s = view(g, 1);
   expect(s.map[corner]).toBe(1);
   expect(s.map[p + 2 * W]).toBe(-1);
   expect(s.returnPos).toBe(corner);
   expect(s.eye).toBeNull();
   expect(g.marks.map((m) => m.pos)).toEqual([p]);
-  act(g, 0, "mark", corner);
+  act(g, 1, "mark", corner);
   expect(g.marks).toHaveLength(1);
   tick(g);
   tick(g);
   expect(g.eye.pos).toBe(corner);
-  g.players[1].pos = p;
+  g.players[0].pos = p;
   tick(g);
   tick(g);
   expect(g.eye.pos).toBe(corner - 2 * W);
-  expect(view(g, 0).returnPos).toBe(corner);
+  expect(view(g, 1).returnPos).toBe(corner);
   for (let i = 0; i < 2; i++) tick(g);
-  expect(view(g, 0).map[corner]).toBe(-1);
-  expect(view(g, 0).returnPos).toBe(-1);
+  expect(view(g, 1).map[corner]).toBe(-1);
+  expect(view(g, 1).returnPos).toBe(-1);
 });
 
 test("night vision is longer than targeting range, and scan memory excludes remote floors", () => {
