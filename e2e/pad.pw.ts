@@ -16,6 +16,12 @@ test("thumb pad turns without lifting, cancels and fits landscape", async ({
   await a.click("#start");
   const key = (d: string) => a.locator('[data-key="' + d + '"]');
   await expect(key("right")).toBeVisible();
+  await b.keyboard.down("Shift");
+  await expect(b.locator("#sneak")).toHaveAttribute("aria-pressed", "true");
+  await b.keyboard.up("Shift");
+  await expect(b.locator("#sneak")).toHaveAttribute("aria-pressed", "false");
+  await a.locator("#sneak").tap();
+  await expect(a.locator("#sneak")).toHaveAttribute("aria-pressed", "true");
   const point = async (d: string) => {
     const r = (await key(d).boundingBox())!;
     return {

@@ -127,7 +127,16 @@ export function rest(g: Game, ticks: number) {
   g.lure = [];
   for (const b of g.players) b.gaze = 0;
 }
-export function update(g: Game, ray: number[], capture: () => boolean) {
+export function signalCore(g: Game) {
+  g.pulseIn = 16;
+  noise(g, g.players[1].pos, g.map.length, true);
+}
+export function update(
+  g: Game,
+  ray: number[],
+  capture: () => boolean,
+  exposed = -1,
+) {
   const e = g.eye,
     a = g.ai;
   a.walked = false;
@@ -153,6 +162,15 @@ export function update(g: Game, ray: number[], capture: () => boolean) {
   } else if (a.mode === "hunt") {
     a.mode = "investigate";
     a.speed = 0;
+  }
+  if (!target && exposed >= 0 && a.door < 0 && a.mode !== "investigate") {
+    const b = g.players[exposed];
+    e.dir = Math.sign(b.pos - e.pos) * W;
+    if (b.watch < 3) return;
+    a.mode = "investigate";
+    a.speed = 0;
+    g.lure = route(g, flood(g.map, b.pos, g.map.length), b.pos);
+    return;
   }
   if (a.mode === "bash") {
     impact(g);
@@ -188,7 +206,7 @@ export function update(g: Game, ray: number[], capture: () => boolean) {
         : a.mode === "search"
           ? 1.5
           : 2;
-  a.speed += speed / 2;
+  a.speed += (speed + (g.loaded && a.mode === "hunt" ? 0.5 : 0)) / 2;
   while (a.speed >= 1) {
     a.speed--;
     if (g.lure.length && !g.map[g.lure[0]]) {

@@ -17,3 +17,5 @@ action 是当前 E 按钮的服务端提示。trapped 为被困状态，caught �
 
 
 仅 P2 可发送 echo。P1 的 Q 映射至 skill。windows 为观察窗坐标，peek 为当前窗边视野，light、lightTicks 和 lit 描述光锚位置、剩余半秒数与共享照明区域。alerted 表示声纳本次回声是否被巡目听见，仅在扫描期间反馈给 P2。
+
+方向指令可加 quiet- 前缀，服务端限制静步速度。exposure 是个人窗边暴露进度，intent 只给灵媒，pulseIn 按半秒计。ai 和寻路不下发。

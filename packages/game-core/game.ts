@@ -1,4 +1,12 @@
-import { track, brain, noise, shut, rest, update } from "./watcher.ts";
+import {
+  signalCore,
+  track,
+  brain,
+  noise,
+  shut,
+  rest,
+  update,
+} from "./watcher.ts";
 import { hospital } from "./hospital.ts";
 import { distance, visible, flood } from "./perception.ts";
 export { distance } from "./perception.ts";
@@ -43,6 +51,7 @@ export function create(n: number, seed: number, level = 1) {
 
     open: false,
     loaded: false,
+    pulseIn: 0,
     owner: -1,
     players: Array.from({ length: n }, () => ({
       pos: W + 1,
@@ -51,6 +60,8 @@ export function create(n: number, seed: number, level = 1) {
       caught: false,
       facing: W,
       gaze: 0,
+      watch: 0,
+      quiet: false,
       cool: 0,
       ping: 0,
       echo: 0,
@@ -171,7 +182,25 @@ export function tick(g: Game) {
     }
     a.gaze++;
   }
-  update(g, ray, () => contact(g));
+
+  if (g.loaded && !--g.pulseIn) signalCore(g);
+  let exposed = -1;
+  for (const [i, b] of g.players.entries()) {
+    const pane = g.windows.find((p) => Math.abs(p - b.pos) === W);
+    if (
+      pane === undefined ||
+      b.trapped ||
+      g.eye.blind ||
+      !cone(g, pane, pane - b.pos).includes(g.eye.pos)
+    ) {
+      b.watch = 0;
+      continue;
+    }
+    b.watch = Math.min(4, b.watch + 1);
+    if (b.watch <= 3 && (exposed < 0 || b.watch > g.players[exposed].watch))
+      exposed = i;
+  }
+  update(g, ray, () => contact(g), exposed);
 }
 export function view(g: Game, id: number) {
   const me = g.players[id];
@@ -222,6 +251,8 @@ export function view(g: Game, id: number) {
   } = g;
   return {
     ...state,
+    exposure: me.watch,
+    intent: id === 3 ? (g.eye.blind ? "rest" : ai.mode) : null,
     broken: broken.filter((p) => doors.includes(p)),
     damage: Object.fromEntries(
       doors.filter((p) => damage[p]).map((p) => [p, damage[p]]),
@@ -251,7 +282,7 @@ export function view(g: Game, id: number) {
       v && visible(g.map, me.pos, p, 3) ? [p] : [],
     ),
     map: g.map.map((v, p) => (sensed(p) || surfaces.has(p) ? v : -1)),
-    players: g.players.map(({ scan, returnPos, ...a }, i) => ({
+    players: g.players.map(({ scan, returnPos, watch, ...a }, i) => ({
       ...a,
       pos: i === id || sees(a.pos) ? a.pos : -1,
     })),
@@ -340,18 +371,25 @@ export function act(
   const a = g.players[id];
   if (!a || g.phase !== "playing") return;
   if (a.trapped && !signals.includes(key)) return;
+  const quiet = key.startsWith("quiet-");
+  if (quiet) {
+    key = key.slice(6);
+    if (!Object.hasOwn(dirs, key)) return;
+  }
   if (Object.hasOwn(dirs, key)) {
     const p = a.pos + dirs[key as keyof typeof dirs];
     if (!g.map[p]) return;
     a.facing = p - a.pos;
     a.pos = p;
-    ripple(g, id, p);
+    a.quiet = quiet;
+    a.watch = 0;
+    if (!quiet) ripple(g, id, p);
     if (g.eye.pos === p && !g.eye.blind) {
       immobilize(g, a, true);
       rest(g, 4);
       return;
     }
-    noise(g, p, now - (g.lastStep[id] ?? -Infinity) < 250 ? 5 : 2);
+    if (!quiet) noise(g, p, now - (g.lastStep[id] ?? -Infinity) < 250 ? 5 : 2);
     g.lastStep[id] = now;
     if (!sight(g).includes(p)) a.gaze = 0;
     else track(g, id);
@@ -452,6 +490,7 @@ export function act(
       if (b >= 0) g.owner = b;
     } else if (g.open && g.owner === id && a.pos === g.core) {
       g.loaded = true;
+      signalCore(g);
       g.owner = -1;
     }
   } else if (g.players.every((b) => b.pos === g.exit)) {

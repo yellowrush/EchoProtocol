@@ -42,7 +42,7 @@ export function flood(
 ) {
   const parent = new Map([[from, from]]);
   let front = [from];
-  for (let i = 0; i < range; i++) {
+  for (let i = 0; i < range && front.length; i++) {
     const next: number[] = [];
     for (const p of front)
       for (const d of Object.values(dirs)) {

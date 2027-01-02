@@ -434,3 +434,22 @@ summary {
     grid-column: 1/-1;
   }
 }
+
+.pad #sneak {
+  inset: 33% auto auto 33%;
+  font-size: 12px;
+  padding: 0;
+  z-index: 1;
+  border-radius: 50%;
+  color: var(--role);
+}
+#sneak[aria-pressed="true"] {
+  background: var(--role);
+  color: #132232;
+}
+#map.alarm {
+  border-color: #dd6657;
+}
+#map.alarm.danger {
+  border-color: #ff4235;
+}

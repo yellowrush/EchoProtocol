@@ -96,3 +96,46 @@ test("crossing a door between two AI ticks preserves the witnessed route", () =>
   act(g, 0, "use");
   expect(g.ai.door).toBe(p + 4);
 });
+
+test("quiet steps leave no traces and cannot silence a trap", () => {
+  const g = hall();
+  g.players[0].pos = p - 1;
+  act(g, 0, "quiet-left");
+  expect(g.players[0].pos).toBe(p - 2);
+  expect(g.waves).toEqual([]);
+  expect(g.lure).toEqual([]);
+  g.traps = [p - 3];
+  act(g, 0, "quiet-left");
+  expect(g.lure.at(-1)).toBe(p - 3);
+});
+test("window warning resets on retreat, sustained exposure triggers investigation without capture", () => {
+  const g = hall();
+  g.windows = [p + W];
+  g.map[p + 2 * W] = g.map[p + 3 * W] = 1;
+  g.players[0].pos = p + 2 * W;
+  tick(g);
+  expect(view(g, 0).exposure).toBe(1);
+  act(g, 0, "down");
+  expect(view(g, 0).exposure).toBe(0);
+  act(g, 0, "up");
+  advance(g, 3);
+  expect(g.ai.mode).toBe("investigate");
+  expect(g.players[0].hp).toBe(4);
+  expect(g.eye.pos).toBe(p);
+});
+test("carrier emits new location only every eight seconds, spirit alone feels intent", () => {
+  const g = hall();
+  g.open = true;
+  g.owner = 1;
+  g.core = p + 19;
+  g.players[1].pos = g.core;
+  act(g, 1, "use");
+  expect(g.lure.at(-1)).toBe(g.core);
+  expect(view(g, 3).intent).toBe("alert");
+  expect(view(g, 0).intent).toBeNull();
+  g.players[1].pos = p + 22;
+  advance(g, 15);
+  expect(g.lure.at(-1)).toBe(g.core);
+  tick(g);
+  expect(g.lure.at(-1)).toBe(p + 22);
+});

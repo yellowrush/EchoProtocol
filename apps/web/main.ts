@@ -484,6 +484,38 @@ function render({ room, id, count, seconds, game: g }: Packet) {
           : text) +
     (g.blind ? " · 巡目闭眼 " + Math.ceil(g.blind / 2) + "s" : "");
   screen.classList.toggle("danger", danger);
+  screen.classList.toggle("alarm", g.loaded);
+  if (g.loaded) {
+    if (!g.players.some((p) => p.trapped))
+      el("task").textContent =
+        "全员到急诊区 ⇧ 按 E 撤离 · 脉冲 " + Math.ceil(g.pulseIn / 2) + "s";
+    if ((changed || !previous?.loaded) && g.pulseIn === 16) {
+      tone(156, 0, 0.06);
+      notice("核心脉冲暴露了声纳的位置！");
+    }
+  }
+  if (!danger && g.exposure)
+    el("sense").textContent =
+      g.exposure < 3
+        ? "窗边观察 · 正在对视，快退开！"
+        : "窗边观察 · 位置已暴露！";
+  else if (!danger && g.intent && !g.blind && !g.peek.length && !g.lightTicks) {
+    const mood = {
+      patrol: "游荡",
+      alert: "警觉",
+      investigate: "正在调查",
+      hunt: "发现队员！",
+      search: "搜索中",
+      bash: "正在撞门",
+      rest: "休眠",
+    }[g.intent];
+    el("sense").textContent = "灵感 · 巡目" + mood;
+    if (previous?.intent !== g.intent) {
+      tone(g.intent === "hunt" ? 79 : 118, 0, 0.05);
+      if (g.intent === "hunt") pulse(110);
+    }
+  }
+
   skill.hidden = id < 2;
   skill.disabled = !!me.cool;
   skill.textContent = me.cool
@@ -530,9 +562,15 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     g.players.forEach((b, i) => {
       const from = lastView.players[i].pos;
       if (from === b.pos) return;
-      if (id !== 1 && from >= 0 && b.pos >= 0 && distance(from, b.pos) === 1)
+      if (
+        !b.quiet &&
+        id !== 1 &&
+        from >= 0 &&
+        b.pos >= 0 &&
+        distance(from, b.pos) === 1
+      )
         footstep(((b.pos % W) - (me.pos % W)) / 8, id === i ? 0.115 : 0.055);
-      move(i, from, b.pos, lastView.beam.includes(from) ? 300 : 155);
+      move(i, from, b.pos, lastView.beam.includes(from) || b.quiet ? 300 : 155);
     });
     move(-1, lastView.eye?.pos ?? -1, e?.pos ?? -1, 480);
   }
@@ -647,6 +685,10 @@ function render({ room, id, count, seconds, game: g }: Packet) {
     c.fillStyle = "#71ffd039";
     c.fillRect(x, y, 24, 24);
   }
+  if (g.loaded) {
+    c.fillStyle = "#ed28121c";
+    c.fillRect(0, 0, canvas.width, canvas.height);
+  }
   if (g.light >= 0) icon(g.light, "✧", "#cffff1");
   const cone = new Set(g.beam);
   for (const p of cone) {
@@ -753,6 +795,19 @@ const directions = ["up", "down", "left", "right"];
 let timer = 0,
   held = "",
   pointer: number | undefined;
+let sneak = false,
+  shift = false;
+function quietButton() {
+  el("sneak").setAttribute("aria-pressed", String(sneak || shift));
+}
+el("sneak").onpointerdown = (e) => {
+  e.stopPropagation();
+  sneak = !sneak;
+  quietButton();
+};
+function sendMove(k: string) {
+  send(sneak || shift ? "quiet-" + k : k);
+}
 const pressed = new Map<string, string>();
 function steer(k: string) {
   if (k === held) return;
@@ -761,11 +816,14 @@ function steer(k: string) {
   held = k;
   if (!k || !active) return;
   pad.querySelector('[data-key="' + k + '"]')?.classList.add("held");
-  send(k);
-  timer = window.setInterval(() => send(k), 155);
+  sendMove(k);
+  timer = window.setInterval(() => sendMove(k), 155);
 }
 function stop() {
   pointer = undefined;
+  shift = false;
+  sneak = false;
+  quietButton();
   pressed.clear();
   steer("");
 }
@@ -797,6 +855,11 @@ const keys: Record<string, string> = {
   f: "mark",
 };
 window.onkeydown = (e) => {
+  if (e.key === "Shift" && active) {
+    shift = true;
+    quietButton();
+    return;
+  }
   const k = keys[e.key.toLowerCase()];
   if (!active || !k || e.ctrlKey || e.metaKey || e.altKey) return;
   e.preventDefault();
@@ -810,6 +873,11 @@ function resume() {
   steer([...pressed.values()].at(-1) ?? "");
 }
 window.onkeyup = (e) => {
+  if (e.key === "Shift") {
+    shift = false;
+    quietButton();
+    return;
+  }
   if (pressed.delete(e.code) && pointer === undefined) resume();
 };
 window.onblur = stop;
